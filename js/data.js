@@ -520,15 +520,44 @@
       name: 'Table', def: [2, 1.2, 1.4], gen: () =>
         [P('Block', [0, 0.42, 0], [1, 0.16, 1])].concat([[1, 1], [1, -1], [-1, 1], [-1, -1]].map(s => P('Block', [0.42 * s[0], -0.08, 0.4 * s[1]], [0.1, 0.84, 0.14])))
     },
+    gift: {
+      name: 'Gift', def: [1.4, 1.5, 1.4], gen: () => [P('Block', [0, -0.14, 0], [0.86, 0.72, 0.86]), P('Block', [0, 0.2, 0], [1, 0.18, 1]),
+        P('Ball', [0.15, 0.38, 0], [0.3, 0.2, 0.18], qE(0, 0, 25)), P('Ball', [-0.15, 0.38, 0], [0.3, 0.2, 0.18], qE(0, 0, -25)), P('Ball', [0, 0.34, 0], [0.13, 0.13, 0.16])]
+    },
+    candycane: {
+      name: 'Candy cane', def: [1.6, 2.2, 1.6], gen: () => {
+        const n = 9, R = 0.19, t = 0.13, L = 2 * (R + t / 2) * Math.tan(Math.PI / (2 * n)), out = [P('Cylinder', [0.19, -0.13, 0], [0.74, t, t], UP), P('Ball', [0.19, -0.49, 0], [t, 0.02, t]), P('Ball', [-0.19, 0.24, 0], [t, t, t])];
+        for (let i = 0; i < n; i++) { const a = ((i + 0.5) / n) * 180; out.push(P('Cylinder', [R * Math.cos(a * DEG), 0.24 + R * Math.sin(a * DEG), 0], [L, t, t], qE(0, 0, a + 90))); }
+        return out;
+      }
+    },
+    bauble: { name: 'Bauble', def: [1.3, 1.5, 1.3], gen: () => [P('Ball', [0, -0.08, 0], [0.96, 0.84, 0.96]), P('Cylinder', [0, 0.37, 0], [0.12, 0.26, 0.26], UP)].concat(ringXY(8, 0.05, 0.03, 0, 0.45)) },
+    smile: {
+      name: 'Smile', def: [1.6, 1.6, 0.4], gen: () =>
+        [P('Ball', [0.2, 0.22, 0], [0.17, 0.26, 1]), P('Ball', [-0.2, 0.22, 0], [0.17, 0.26, 1])].concat(arcXY(205, 335, 8, 0.4, 0.1, 1, 0, 0.06))
+    },
+    pumpkin: {
+      name: 'Pumpkin', def: [1.7, 1.5, 1.7], gen: () =>
+        [0, 60, 120, 180, 240, 300].map(a => P('Ball', [0.24 * Math.cos(a * DEG), -0.08, 0.24 * Math.sin(a * DEG)], [0.5, 0.8, 0.5])).concat([P('Cylinder', [0.02, 0.38, 0], [0.24, 0.13, 0.13], qE(0, 0, 78))])
+    },
+    house: {
+      name: 'House', def: [1.6, 1.7, 1.5], gen: () =>
+        [P('Block', [0, -0.2, 0], [0.8, 0.6, 0.84]), P('Block', [0.26, 0.32, 0.1], [0.13, 0.34, 0.15])].concat(tri(V(0, 0.1, 0), V(0, 1, 0), V(1, 0, 0), 0.4, 0.5, 1))
+    },
+    car: {
+      name: 'Car', def: [1.3, 1, 2.2], gen: () =>
+        [P('Block', [0, -0.08, 0], [0.86, 0.4, 1]), P('Block', [0, 0.28, 0.06], [0.72, 0.4, 0.5])].concat([[1, 1], [1, -1], [-1, 1], [-1, -1]].map(s => P('Cylinder', [0.42 * s[0], -0.33, 0.29 * s[1]], [0.14, 0.34, 0.2])))
+    },
     text: { name: 'Letters', def: [1.4, 1.4, 0.25], gen: o => textPrims(o && o.text) },
   };
   const KIND_ORDER = Object.keys(KINDS);
   const KIND_GROUPS = [
     { name: '🧱 Building blocks', kinds: ['block', 'ball', 'cylinder', 'coin', 'wedge', 'corner', 'pyramid', 'cone', 'dome', 'egg', 'tube', 'barrel', 'hexagon', 'ring', 'donut', 'arch', 'triangle', 'capsule', 'cross', 'frame', 'stairs', 'spikes', 'ladder', 'table'] },
-    { name: '⭐ Signs and symbols', kinds: ['star', 'heart', 'diamond', 'arrow', 'bolt', 'moon', 'sun', 'snowflake', 'drop', 'note', 'check', 'speech', 'anchor', 'text'] },
+    { name: '⭐ Signs and symbols', kinds: ['star', 'heart', 'diamond', 'arrow', 'bolt', 'moon', 'sun', 'snowflake', 'drop', 'note', 'check', 'speech', 'anchor', 'smile', 'text'] },
     { name: '🌿 Nature and animals', kinds: ['cloud', 'flower', 'leaf', 'tree', 'mushroom', 'flame', 'wave', 'crystal', 'fish', 'butterfly', 'spider', 'cathead', 'paw', 'wing', 'batwing', 'horn', 'antler', 'bone'] },
     { name: '⚔️ Tools and weapons', kinds: ['blade', 'shield', 'hammer', 'axe', 'trident', 'mace', 'key', 'gear'] },
-    { name: '🎉 Fun stuff', kinds: ['crownshape', 'bow', 'mustache', 'ghost', 'rocket', 'plane', 'ufo', 'planet', 'trophy', 'bottle', 'bell', 'umbrella', 'hourglass', 'spiral', 'snowman', 'lollipop', 'candy', 'cupcake', 'carrot'] },
+    { name: '⛄ Winter and parties', kinds: ['gift', 'candycane', 'bauble', 'snowman', 'pumpkin', 'candy', 'lollipop', 'cupcake'] },
+    { name: '🎉 Fun stuff', kinds: ['crownshape', 'bow', 'mustache', 'ghost', 'rocket', 'plane', 'ufo', 'planet', 'trophy', 'bottle', 'bell', 'umbrella', 'hourglass', 'spiral', 'carrot', 'house', 'car'] },
   ];
 
 
@@ -927,6 +956,45 @@
     {
       id: 'umbrella', name: 'Umbrella', at: 'hand', make: () => [
         T('umbrella', [0, 1.35, 0], [2.6, 2.8, 2.6], '#ff4d4d', { name: 'Umbrella' }),
+      ]
+    },
+    {
+      id: 'santahat', name: 'Winter hat', at: 'hat', make: () => [
+        T('cylinder', [0, 0.02, 0], [1.5, 0.32, 1.5], '#ffffff', { mat: 'Fabric', name: 'Fluffy band' }),
+        T('cone', [0, 0.72, 0], [1.3, 1.2, 1.3], '#d7263d', { mat: 'Fabric', name: 'Hat' }),
+        T('ball', [0, 1.35, 0], [0.42, 0.42, 0.42], '#ffffff', { mat: 'Fabric', name: 'Pompom', fx: { parts: true, pPreset: 'snow', pAmount: 0.6 } }),
+      ]
+    },
+    {
+      id: 'reindeer', name: 'Reindeer', at: 'hat', make: () => [
+        T('antler', [0.45, 0.65, 0], [1, 1.4, 0.4], '#8a5a2b', { mat: 'Wood', name: 'Right antler' }),
+        T('antler', [-0.45, 0.65, 0], [1, 1.4, 0.4], '#8a5a2b', { mat: 'Wood', name: 'Left antler', flip: true }),
+        T('ball', [0, -0.58, -0.68], [0.3, 0.3, 0.3], '#ff2a2a', { mat: 'Neon', name: 'Nose', fx: { glow: true, glowColor: '#ff2a2a', glowBright: 1, pulse: true, pulseAmt: 0.1 } }),
+      ]
+    },
+    {
+      id: 'giftbox', name: 'Surprise gift', at: 'prop', groups: { Gift: { hop: true, hopAmp: 0.3, hopSpeed: 1.2 } }, make: () => [
+        T('block', [0, 0, 0], [1.6, 1.3, 1.6], '#d7263d', { name: 'Box', grp: 'Gift' }), T('block', [0, 0.72, 0], [1.75, 0.3, 1.75], '#e63946', { name: 'Lid', grp: 'Gift' }),
+        T('block', [0, 0.1, 0], [0.32, 1.56, 1.78], '#ffe45c', { mat: 'Foil', name: 'Ribbon', grp: 'Gift' }), T('block', [0, 0.1, 0], [1.78, 1.56, 0.32], '#ffe45c', { mat: 'Foil', name: 'Ribbon', grp: 'Gift' }),
+        T('bow', [0, 1.12, 0], [1.3, 0.7, 0.5], '#ffe45c', { mat: 'Foil', name: 'Bow', grp: 'Gift', fx: { parts: true, pPreset: 'confetti', pAmount: 0.5 } }),
+      ]
+    },
+    {
+      id: 'canestick', name: 'Candy cane', at: 'hand', make: () => [
+        T('candycane', [0, 1, 0], [2.2, 3, 2.2], '#ffffff', { mat: 'SmoothPlastic', name: 'Candy cane' }),
+      ].concat([-0.2, 0.3, 0.8, 1.3].map(y => T('cylinder', [0.418, y, 0], [0.31, 0.2, 0.31], '#d7263d', { mat: 'SmoothPlastic', name: 'Stripe' })))
+    },
+    {
+      id: 'snowglobe', name: 'Snow globe', at: 'hand', make: () => [
+        T('cylinder', [0, 0.35, 0], [1.1, 0.35, 1.1], '#6b4226', { mat: 'Wood', name: 'Base' }),
+        T('tree', [0, 1.05, 0], [0.7, 1.05, 0.7], '#0b8f4d', { name: 'Tree', fx: { parts: true, pPreset: 'snow', pAmount: 0.8, pSpeed: 0.5, pLife: 0.5 } }),
+        T('ball', [0, 1.15, 0], [1.5, 1.5, 1.5], '#dff4ff', { mat: 'Glass', alpha: 0.7, name: 'Glass' }),
+      ]
+    },
+    {
+      id: 'smileymask', name: 'Smiley mask', at: 'face', make: () => [
+        T('coin', [0, 0, -0.12], [1.25, 1.25, 0.6], '#ffe45c', { mat: 'SmoothPlastic', name: 'Face' }),
+        T('smile', [0, 0, -0.2], [1.05, 1.05, 0.08], '#22232b', { name: 'Smile' }),
       ]
     },
     {

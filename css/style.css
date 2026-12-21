@@ -93,7 +93,7 @@ button { cursor: pointer; }
 #attachBar b { font-size: 13px; display: block; margin-bottom: 5px; }
 #attachChips { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; }
 #hint { font-size: 12.5px; color: var(--ink-soft); margin-top: 5px; }
-#toast { position: absolute; top: 118px; z-index: 3; left: 84px; right: 12px; margin: auto; width: fit-content; max-width: calc(100% - 96px); text-align: center; background: var(--sun); color: var(--on-sun); border: 2px solid var(--edge); border-radius: 12px; padding: 7px 16px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .25s; }
+#toast { position: absolute; top: var(--under, 118px); z-index: 3; left: 84px; right: 12px; margin: auto; width: fit-content; max-width: calc(100% - 96px); text-align: center; background: var(--sun); color: var(--on-sun); border: 2px solid var(--edge); border-radius: 12px; padding: 7px 16px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .25s; }
 #toast.show { opacity: 1; }
 
 /* right panel */
@@ -297,3 +297,15 @@ kbd { background: var(--card); border: 2px solid var(--line); border-bottom-widt
 @media (max-width: 420px) { #modalBox .seg.modes { flex-direction: column; width: 100%; } #modalBox .seg.modes button + button { border-left: 0; border-top: 2px solid var(--edge); } }
 input[type=text], input[type=number] { background: var(--panel-2); }
 .namebox input[type=text] { background: transparent; }
+
+/* show it: picture, card, film */
+.showgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 12px; }
+.showgrid .tile { padding: 14px 4px; font-size: 15px; }
+.showgrid .big { font-size: 46px; line-height: 1.2; }
+.cardimg { display: block; margin: 8px auto; max-height: 56vh; max-width: 100%; }
+#film { position: fixed; inset: 0; z-index: 25; display: flex; align-items: flex-end; justify-content: center; padding: 24px; cursor: pointer; }
+#film > div { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; background: var(--panel); border: 3px solid var(--edge); border-radius: 16px; padding: 10px 16px; }
+.filmbar { width: 180px; height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.filmbar i { display: block; height: 100%; width: 0; background: var(--go); }
+@media (min-width: 901px) and (max-width: 1300px) { #viewopts .chip, #viewopts .seg button { padding: 3px 7px; font-size: 12px; } }
+@media (max-width: 900px), (max-height: 520px) { #tools button span { font-size: 10px; } }

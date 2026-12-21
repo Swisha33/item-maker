@@ -42,7 +42,7 @@
       id: o.id || uid(), name: o.name || KINDS[o.kind].name, kind: o.kind,
       pos: (o.pos || [0, 0, 0]).slice(), rot: (o.rot || [0, 0, 0]).slice(), scale: (o.scale || KINDS[o.kind].def).slice(),
       color: o.color || '#ffffff', mat: MATS[o.mat] ? o.mat : 'Plastic', alpha: o.alpha || 0, flip: !!o.flip,
-      fx: Object.assign({}, FX0, o.fx || {}), text: o.kind === 'text' ? cleanText(o.text) : undefined, group: o.group || undefined,
+      fx: Object.assign({}, FX0, o.fx || {}), text: o.kind === 'text' ? cleanText(o.text) : undefined, group: o.group || undefined, twin: o.twin || undefined,
     };
   }
   const normGroup = g => ({ id: g.id || uid(), name: g.name || 'Group', fx: Object.assign({}, FX0, g.fx || {}) });
@@ -65,6 +65,7 @@
     state.groups = state.groups.filter(g => members(g.id).length >= 2);
     state.objects.forEach(o => { if (o.group && !getGroup(o.group)) delete o.group; });
     if (selGroup && !getGroup(selGroup)) selGroup = null;
+    state.objects.forEach(o => { if (o.twin && (getObj(o.twin) || {}).twin !== o.id) delete o.twin; });
   }
 
   /* ---------------- 3D setup ---------------- */
@@ -118,16 +119,17 @@
     const face = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: FACE, transparent: true, depthWrite: false }));
     face.position.set(0, 4.5, -0.605); face.rotation.y = Math.PI; g.add(face);
     const arms = [1, -1].map(s => { const a = new THREE.Group(); a.position.set(1.5 * s, 3.5, 0); g.add(a); return a; });
+    const legs = [1, -1].map(s => { const l = new THREE.Group(); l.position.set(0.5 * s, 2, 0); g.add(l); return l; });
     if (type === 'R6') {
       box(shirt, 2, 2, 1, 0, 3, 0);
       arms.forEach(a => box(skin, 1, 2, 1, 0, -0.5, 0, a));
-      [1, -1].forEach(s => box(pants, 1, 2, 1, 0.5 * s, 1, 0));
+      legs.forEach(l => box(pants, 1, 2, 1, 0, -1, 0, l));
     } else {
       box(shirt, 2, 1.52, 1, 0, 3.24, 0); box(shirt, 1.96, 0.42, 0.98, 0, 2.23, 0);
       arms.forEach(a => { box(skin, 0.96, 0.92, 0.96, 0, 0.04, 0, a); box(skin, 0.92, 0.72, 0.92, 0, -0.82, 0, a); box(skin, 0.96, 0.28, 0.96, 0, -1.36, 0, a); });
-      [1, -1].forEach(s => { box(pants, 0.96, 0.9, 0.96, 0.5 * s, 1.53, 0); box(pants, 0.92, 0.74, 0.92, 0.5 * s, 0.69, 0); box(pants, 0.96, 0.28, 0.98, 0.5 * s, 0.14, 0); });
+      legs.forEach(l => { box(pants, 0.96, 0.9, 0.96, 0, -0.47, 0, l); box(pants, 0.92, 0.74, 0.92, 0, -1.31, 0, l); box(pants, 0.96, 0.28, 0.98, 0, -1.86, 0, l); });
     }
-    g.userData.rArm = arms[0];
+    g.userData.rArm = arms[0]; g.userData.arms = arms; g.userData.legs = legs;
     return g;
   }
   let rig = null;
@@ -270,7 +272,40 @@
     document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.sheet === w));
   }
   document.querySelectorAll('#nav button').forEach(b => b.addEventListener('click', () => setSheet(b.classList.contains('on') ? '' : b.dataset.sheet)));
+  /* try it: the dummy runs, jumps and dances with the item on */
+  const ACTS = [['run', '🏃 Run'], ['jump', '🐸 Jump'], ['dance', '🕺 Dance']];
+  let act = null, actT = 0;
+  function poseRig() {
+    if (!act) return;
+    let x = 0, y = 0, z = 0, ry = 0, arm = [0, 0], leg = [0, 0]; const t = actT;
+    if (act === 'run') {
+      const a = t * 1.3, s = Math.sin(t * 9) * 0.9; x = 1.7 * Math.cos(a); z = 1.7 * Math.sin(a); y = Math.abs(Math.sin(t * 9)) * 0.14; ry = Math.PI - a; arm = [s, -s]; leg = [-s, s];
+    } else if (act === 'jump') {
+      const k = Math.abs(Math.sin(t * 3.2)); y = k * 1.7; arm = [k * 2.8, k * 2.8]; leg = [k * 0.5, -k * 0.4];
+    } else {
+      const b = Math.sin(t * 6); y = Math.abs(b) * 0.22; ry = Math.sin(t * 1.5) * 1.1 + (t % 6 > 5 ? (t % 6 - 5) * TAU : 0); arm = [1.9 + b, 1.9 - b]; leg = [b * 0.4, -b * 0.4];
+    }
+    [rigHolder, itemRoot].forEach(g => { g.position.set(x, y, z); g.rotation.y = ry; });
+    if (rig) { rig.userData.legs.forEach((l, i) => { l.rotation.x = leg[i]; }); rig.userData.arms.forEach((a, i) => { if (i || !ATTACH[state.attach].tool) a.rotation.x = arm[i]; }); }
+  }
+  function stopAct() {
+    if (!act) return;
+    act = null; [rigHolder, itemRoot].forEach(g => { g.position.set(0, 0, 0); g.rotation.y = 0; g.updateMatrixWorld(true); });
+    refreshRig(); marker.visible = true; $('btnAct').textContent = T('🏃 Try it'); $('btnAct').classList.remove('on');
+  }
+  function nextAct() {
+    if (state.rig === 'none' || ATTACH[state.attach].prop) return toast('The dummy is hidden right now.');
+    const i = ACTS.findIndex(a => a[0] === act) + 1;
+    if (i >= ACTS.length) { stopAct(); lookAtItem(); return; }
+    if (!act) {
+      select(null); const back = ['back', 'tail'].includes(state.attach) ? 1 : -1, far = camera.aspect < 1 ? 1.5 : 1;
+      orbit.target.set(0, 3.2, 0); camera.position.set(4.5 * far, 3.2 + 2.2 * far, 10.5 * far * back); orbit.update();
+      toast('Click again for the next move.');
+    }
+    act = ACTS[i][0]; actT = 0; marker.visible = false; $('btnAct').textContent = T(ACTS[i][1]); $('btnAct').classList.add('on'); beep('pop'); star('try');
+  }
   function afterSelect() {
+    if (sel || multi) stopAct();
     if (small() && (sel || multi) && !joinMode && !brush) setSheet('right');
     attachGizmo(); renderProps(); renderParts();
     $('btnAll').classList.toggle('on', isAll());
@@ -565,6 +600,7 @@
     requestAnimationFrame(tick);
     const dt = Math.min(clock.getDelta(), 0.05); if (playing) time += dt;
     orbit.update();
+    if (act) { actT += dt; poseRig(); }
     const A = attachPos(), move = playing && !tc.dragging;
     const gInfo = {};
     state.groups.forEach(gr => {
@@ -649,7 +685,8 @@
   }
   // missions: try each thing once and earn its star
   const MISSIONS = [['add', '🧊', 'Add a shape'], ['paint', '🎨', 'Paint a part'], ['model', '🧲', 'Pull a side with Model'], ['fx', '✨', 'Switch on an effect'],
-    ['join', '🔗', 'Stick parts together'], ['twin', '⇋', 'Make a twin or make more'], ['piece', '⭐', 'Save a piece'], ['photo', '📷', 'Take a photo'], ['send', '🚀', 'Send it to Roblox']];
+    ['join', '🔗', 'Stick parts together'], ['twin', '⇋', 'Make a twin or make more'], ['piece', '⭐', 'Save a piece'], ['photo', '📷', 'Take a photo'], ['send', '🚀', 'Send it to Roblox'],
+    ['mirror', '🦋', 'Build with the mirror'], ['try', '🏃', 'Let the dummy run'], ['card', '🃏', 'Make a trading card']];
   let done = {}; try { done = JSON.parse(stored('itemmaker_stars') || '{}') || {}; } catch (e) { done = {}; }
   const starCount = () => MISSIONS.filter(m => done[m[0]]).length;
   const syncStars = () => { $('btnStars').textContent = '⭐ ' + starCount() + '/' + MISSIONS.length; };
@@ -700,18 +737,52 @@
 
   /* ---------------- state changes ---------------- */
   function save() { try { localStorage.setItem('itemmaker_current', last); } catch (e) { /* storage full or blocked */ } }
+  /* mirror mode: two parts can be twins. Changing one changes the other, seen in a mirror that stands at the yellow dot. */
+  let mirror = false;
+  const mirrorX = () => ATTACH[state.attach].pos[0];
+  function pairTwins() {   // finds parts that already look at each other, like the two wings of a ready-made item
+    const X = mirrorX(), free = state.objects.filter(o => !o.twin && Math.abs(o.pos[0] - X) > 0.12);
+    free.forEach(o => {
+      if (o.twin) return;
+      const p = free.find(q => q !== o && !q.twin && q.kind === o.kind && Math.abs(q.pos[0] + o.pos[0] - 2 * X) < 0.05 && Math.abs(q.pos[1] - o.pos[1]) < 0.05 && Math.abs(q.pos[2] - o.pos[2]) < 0.05);
+      if (p) { o.twin = p.id; p.twin = o.id; }
+    });
+  }
+  function syncMirror() {
+    const ids = multi || (sel ? [sel] : []), X = mirrorX(); let changed = false;
+    ids.forEach(id => {
+      const o = getObj(id); if (!o) return;
+      const p = o.twin && getObj(o.twin); if (p && ids.includes(p.id)) return;
+      if (Math.abs(o.pos[0] - X) < 0.12) { if (p) { state.objects = state.objects.filter(q => q !== p); delete o.twin; changed = true; } return; }
+      if (!p && multi) return;   // new twins only for single parts
+      const n = cloneObj(o, true, 2 * X); n.twin = o.id; changed = true; if (o.kind === 'text') n.flip = o.flip;
+      if (p) { n.id = p.id; n.name = p.name; n.group = p.group; state.objects[state.objects.indexOf(p)] = n; }
+      else { o.twin = n.id; state.objects.push(n); }
+    });
+    if (changed) { pairTwins(); rebuildAll(); }
+  }
+  function setMirror(v) {
+    mirror = v; $('btnMirror').classList.toggle('on', v); beep('pop');
+    if (v) { pairTwins(); toast('Mirror on! Move a part to one side and its twin appears on the other side.'); star('mirror'); }
+    if (v && sel) syncMirror();
+    commit();
+  }
   function commit() {
     tidyGroups();
+    if (mirror && JSON.stringify(state) !== last) syncMirror();
     const now = JSON.stringify(state); if (now === last) { renderProps(); return; }
     undoStack.push(last); if (undoStack.length > 80) undoStack.shift(); redoStack = []; last = now; save();
     renderParts(); renderProps(); syncTop();
   }
-  function loadState(json, keepHistory) {
+  function readState(json) {
     const s = JSON.parse(json);
-    state = {
+    return {
       name: s.name || 'My Item', rig: ['R15', 'R6', 'none'].includes(s.rig) ? s.rig : 'R15', attach: ATTACH[s.attach] ? s.attach : 'hat',
       objects: (s.objects || []).filter(o => KINDS[o.kind]).map(normObj), groups: (s.groups || []).map(normGroup),
     };
+  }
+  function loadState(json, keepHistory) {
+    state = readState(json);
     tidyGroups();
     if (!getObj(sel)) sel = null;
     if (multi) { multi = multi.filter(getObj); if (!multi.length) { multi = null; selGroup = null; } }
@@ -753,7 +824,7 @@
     if (id === state.attach) { lookAtItem(); return; }
     const d = V(...ATTACH[id].pos).sub(attachPos());
     state.objects.forEach(o => { o.pos = [o.pos[0] + d.x, o.pos[1] + d.y, o.pos[2] + d.z].map(r3); });
-    state.attach = id; refreshRig(); rebuildAll(); lookAtItem(); commit(); renderAttach();
+    stopAct(); state.attach = id; refreshRig(); rebuildAll(); lookAtItem(); commit(); renderAttach();
   }
   function lookAtItem() {
     const at = ATTACH[state.attach], t = attachPos().add(V(0, 0.3, 0));
@@ -765,7 +836,7 @@
     fx.orbitSpeed = -fx.orbitSpeed;
   }
   function cloneObj(o, mirror, shift) {
-    const n = normObj(JSON.parse(JSON.stringify(o))); n.id = uid(); delete n.group;
+    const n = normObj(JSON.parse(JSON.stringify(o))); n.id = uid(); delete n.group; delete n.twin;
     if (mirror) {
       const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rot[0] * DEG, o.rot[1] * DEG, o.rot[2] * DEG));
       q.set(q.x, -q.y, -q.z, q.w); const e = new THREE.Euler().setFromQuaternion(q);
@@ -791,7 +862,7 @@
   function repeat(mode, count) {
     const src = multi ? picked() : [getObj(sel)].filter(Boolean); if (!src.length) return;
     const A = attachPos(), made = [];
-    const copy = (o, fn) => { const n = normObj(JSON.parse(JSON.stringify(o))); n.id = uid(); delete n.group; fn(n); made.push(n); };
+    const copy = (o, fn) => { const n = normObj(JSON.parse(JSON.stringify(o))); n.id = uid(); delete n.group; delete n.twin; fn(n); made.push(n); };
     if (mode === 'ring') {
       const c = centerOf(src);
       if (Math.hypot(c.x - A.x, c.z - A.z) < 0.15) return toast('Move it sideways, away from the yellow dot, then make a ring.');
@@ -849,6 +920,23 @@
     });
     rebuildAll(); commit();
   }
+  // colors that change from one end of the picked parts to the other
+  const grad = ['#ff4f8b', '#33c3ff'];
+  function applyGrad(objs, axis, rainbow) {
+    const v = objs.map(o => o.pos[axis]), lo = Math.min(...v), len = Math.max(...v) - lo, c = new THREE.Color();
+    objs.forEach((o, i) => {
+      const t = len < 0.05 ? i / Math.max(1, objs.length - 1) : (v[i] - lo) / len, k = axis ? 1 - t : t;   // up and down starts at the top
+      o.color = rainbow ? '#' + c.setHSL(k * 0.83, 0.95, 0.6, SRGB).getHexString(SRGB) : mix(grad[0], grad[1], k);
+      o.fx.glowColor = o.fx.trailColor = o.color;
+    });
+    rebuildAll(); beep('magic'); commit();
+  }
+  const gradSec = objs => {
+    const row = (label, rainbow) => h('div', { class: 'row' }, h('span', null, label), h('div', { class: 'chips', style: 'grid-column:2/4' },
+      [['↕️', 1, 'From top to bottom'], ['↔️', 0, 'From side to side']].map(a => h('button', { class: 'chip', title: a[2], 'aria-label': a[2], onclick: () => applyGrad(objs, a[1], rainbow) }, a[0]))));
+    const pick = i => { const inp = h('input', { type: 'color', value: grad[i], 'aria-label': i ? 'Second color' : 'First color', oninput: () => { grad[i] = inp.value; } }); return inp; };
+    return h('div', { class: 'sec' }, h('h3', null, '🌅 Color blend'), h('div', { class: 'colorrow', style: 'margin-top:0' }, pick(0), h('span', null, '➜'), pick(1)), row('🎨 Two colors', false), row('🌈 Rainbow', true));
+  };
   const themeSec = (objs, word) => h('div', { class: 'sec' }, h('h3', null, '🖌️ Color themes'),
     h('div', { class: 'chips' }, THEMES.map(th => h('button', { class: 'chip', title: 'Paint ' + word + ' in these colors', onclick: () => applyTheme(objs, th) }, th.name))));
   const repeatRow = (label, mode, counts) => h('div', { class: 'row' }, h('span', null, lab(label)),
@@ -857,6 +945,7 @@
     repeatRow('In a ring', 'ring', [3, 4, 5, 6, 8, 12]), repeatRow('In a row', 'row', [2, 3, 4, 5]), repeatRow('In a tower', 'tower', [2, 3, 4, 5]), repeatRow('Sprinkled', 'scatter', [3, 5, 8]),
     h('p', { class: 'note' }, 'A ring goes around the yellow dot.'));
   function removeMany(ids) {
+    if (mirror) ids = ids.concat(ids.map(id => (getObj(id) || {}).twin).filter(Boolean));
     state.objects = state.objects.filter(o => !ids.includes(o.id)); beep('del');
     sel = null; multi = null; selGroup = null; rebuildAll(); commit(); afterSelect();
   }
@@ -998,7 +1087,7 @@
         h('p', { class: 'note', style: 'margin:6px 0' }, 'These parts are stuck together. Click one of them again to change just that part.'),
         h('button', { class: 'btn small', onclick: () => ungroup(gr.id), title: 'Ctrl+Shift+G' }, '✂ Unstick the parts')),
         h('div', { class: 'sec' }, h('h3', null, '🏃 Move the whole group'), motionCards(gr, null, false, true)),
-        ...paintSecs(objs, 'the group'), themeSec(objs, 'the group'), repeatSec(),
+        ...paintSecs(objs, 'the group'), gradSec(objs), themeSec(objs, 'the group'), repeatSec(),
         h('div', { class: 'sec' }, h('h3', null, '🛠️ Do more'), h('div', { class: 'actions' },
           h('button', { class: 'btn', onclick: () => duplicate(objs, false, gr.id), title: 'Ctrl+D' }, '⧉ Copy'),
           h('button', { class: 'btn', onclick: () => duplicate(objs, true, gr.id), title: 'Make a mirrored twin on the other side' }, '⇋ Twin'),
@@ -1012,7 +1101,7 @@
         'Drag the arrows to move, turn or resize them together.',
         h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn go', onclick: groupPicked, title: 'Ctrl+G' }, '🔗 Stick together')),
         h('p', { class: 'note' }, 'Stuck parts stay together as a group. A group can spin, swing or fly as one.')),
-        ...paintSecs(objs, all ? 'everything' : 'them'), themeSec(objs, all ? 'everything' : 'them'), repeatSec(),
+        ...paintSecs(objs, all ? 'everything' : 'them'), gradSec(objs), themeSec(objs, all ? 'everything' : 'them'), repeatSec(),
         h('div', { class: 'sec' }, h('h3', null, '🛠️ Do more'), h('div', { class: 'actions' },
           h('button', { class: 'btn', onclick: () => duplicate(objs, false) }, '⧉ Copy'),
           h('button', { class: 'btn', onclick: () => duplicate(objs, true) }, '⇋ Twin'),
@@ -1153,7 +1242,7 @@
   }
   function renderAll() { renderTab(); renderProps(); renderAttach(); syncTop(); $('btnAll').classList.toggle('on', isAll()); }
   let toastT = 0;
-  function toast(msg) { const t = $('toast'); t.textContent = T(msg); t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
+  function toast(msg) { const t = $('toast'), bar = $('viewopts'); t.textContent = T(msg); t.style.setProperty('--under', bar.offsetTop + bar.offsetHeight + 8 + 'px'); t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
   function setTool(t) {
     tool = t; document.querySelectorAll('#tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
@@ -1163,6 +1252,8 @@
   }
   $('btnBrush').onclick = () => { if (brush) return setBrush(null); const o = getObj(sel); if (!o) return toast('Click the part with the look you like first.'); setBrush(o); };
   $('btnFocus').onclick = focusSel;
+  $('btnMirror').onclick = () => setMirror(!mirror);
+  $('btnAct').onclick = nextAct;
   $('btnStars').onclick = starsDialog; syncStars();
   $('btnSkin').onclick = () => { if (state.rig === 'none' || ATTACH[state.attach].prop) return toast('The dummy is hidden right now.'); skinI = (skinI + 1) % SKINS.length; store('itemmaker_skin', skinI); refreshRig(); beep('pop'); };
   const syncSound = () => { $('btnSound').textContent = muted ? '🔇' : '🔊'; };
@@ -1171,7 +1262,7 @@
   $('btnSnap').onclick = () => { snap = !snap; $('btnSnap').classList.toggle('on', snap); attachGizmo(); };
   $('btnAll').onclick = () => { if (!state.objects.length) return toast('Add a shape first!'); if (isAll()) select(null); else selectMulti(state.objects.map(o => o.id), null); };
   $('btnJoin').onclick = () => { if (state.objects.length < 2) return toast('You need two parts or more to stick together.'); setJoin(!joinMode); };
-  document.querySelectorAll('#rigSeg button').forEach(b => b.addEventListener('click', () => { state.rig = b.dataset.rig; refreshRig(); commit(); }));
+  document.querySelectorAll('#rigSeg button').forEach(b => b.addEventListener('click', () => { stopAct(); state.rig = b.dataset.rig; refreshRig(); commit(); }));
   $('btnPlay').onclick = () => { playing = !playing; $('btnPlay').classList.toggle('on', playing); $('btnPlay').textContent = T(playing ? '▶ Effects' : '⏸ Effects'); };
   function setBg(i) { night = i % BG.length; scene.background = BG[night].tex; $('btnNight').textContent = T(BG[night].label); }
   $('btnNight').onclick = () => { setBg(night + 1); store('itemmaker_bg', night); };
@@ -1182,20 +1273,77 @@
   }
   document.querySelectorAll('#camSeg button').forEach(b => b.addEventListener('click', () => lookFrom(b.dataset.cam)));
   $('btnSpinView').onclick = () => { orbit.autoRotate = !orbit.autoRotate; orbit.autoRotateSpeed = 3; $('btnSpinView').classList.toggle('on', orbit.autoRotate); };
-  $('btnPhoto').onclick = () => {
+  /* ---------------- show it: picture, trading card, building film ---------------- */
+  // the 3D view as it is right now, without arrows and helpers
+  function snapshot() {
     const keep = [tc.visible, marker.visible]; tc.visible = false; selBox.visible = false; marker.visible = false; faceRoot.visible = false;
-    renderFrame(); const url = canvas.toDataURL('image/png');
+    renderFrame(); const c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height;
+    c.getContext('2d').drawImage(canvas, 0, 0);
     tc.visible = keep[0]; marker.visible = keep[1];
-    if (HOST) HOST.save(fileName() + '.png', url.split(',')[1], 'image/png', false);
-    else { const a = h('a', { href: url, download: fileName() + '.png' }); document.body.append(a); a.click(); a.remove(); }
-    toast('Picture saved to your Downloads!'); beep('pop'); star('photo');
+    return c;
+  }
+  function savePng(c, name) {
+    const url = c.toDataURL('image/png');
+    if (HOST) HOST.save(name + '.png', url.split(',')[1], 'image/png', false);
+    else { const a = h('a', { href: url, download: name + '.png' }); document.body.append(a); a.click(); a.remove(); }
+    toast('Picture saved to your Downloads!'); beep('pop');
+  }
+  $('btnPhoto').onclick = () => {
+    if (!state.objects.length) return toast('Add a shape first!');
+    openModal(h('h2', null, '📷 Show your item'), h('div', { class: 'showgrid' },
+      h('button', { class: 'tile', onclick: () => { closeModal(); savePng(snapshot(), fileName()); star('photo'); } }, h('span', { class: 'big' }, '📷'), 'Picture'),
+      h('button', { class: 'tile', onclick: cardDialog }, h('span', { class: 'big' }, '🃏'), 'Trading card'),
+      h('button', { class: 'tile', onclick: () => { closeModal(); playFilm(); } }, h('span', { class: 'big' }, '🎬'), 'Building film')));
   };
+  const RARITY = [['Common', '#8fa3b8', '#4f6072'], ['Rare', '#4aa8ff', '#1b3a9c'], ['Epic', '#c06bff', '#5b2bd9'], ['Legendary', '#ffd257', '#d9581e']];
+  const TOGGLES = Object.keys(FX0).filter(k => FX0[k] === false);
+  function cardDialog() {
+    const parts = state.objects.reduce((a, o) => a + bake(o).length, 0), colors = new Set(state.objects.map(o => o.color.toLowerCase())).size;
+    const fxs = state.objects.concat(state.groups).reduce((a, o) => a + TOGGLES.filter(k => o.fx[k]).length, 0);
+    const score = state.objects.length + colors * 2 + fxs * 3, lvl = score < 10 ? 0 : score < 22 ? 1 : score < 40 ? 2 : 3, R = RARITY[lvl];
+    const c = document.createElement('canvas'); c.width = 640; c.height = 900;
+    const g = c.getContext('2d'), F = getComputedStyle(document.body).fontFamily;
+    const box = (x, y, w, hh, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + hh, r); g.arcTo(x + w, y + hh, x, y + hh, r); g.arcTo(x, y + hh, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+    const text = (s, x, y, size, color, max) => { g.fillStyle = color; g.textAlign = 'center'; do { g.font = '700 ' + size + 'px ' + F; size -= 2; } while (max && size > 14 && g.measureText(s).width > max); g.fillText(s, x, y); };
+    const gr = g.createLinearGradient(0, 0, 640, 900); gr.addColorStop(0, R[1]); gr.addColorStop(0.5, R[2]); gr.addColorStop(1, R[1]);
+    box(4, 4, 632, 892, 44); g.fillStyle = gr; g.fill(); g.lineWidth = 8; g.strokeStyle = '#12162f'; g.stroke();
+    box(34, 30, 572, 78, 24); g.fillStyle = '#fffdf8'; g.fill(); text(T(state.name), 320, 84, 42, '#12162f', 530);
+    const shot = snapshot(), s = Math.min(shot.width, shot.height) * 0.8;
+    g.save(); box(34, 126, 572, 572, 28); g.clip(); g.drawImage(shot, (shot.width - s) / 2, (shot.height - s) / 2, s, s, 34, 126, 572, 572); g.restore();
+    box(34, 126, 572, 572, 28); g.lineWidth = 6; g.stroke();
+    text('★'.repeat(lvl + 1) + '☆'.repeat(3 - lvl) + '  ' + T(R[0]), 320, 756, 40, '#ffffff', 560);
+    [['🧱', parts], ['✨', fxs], ['🎨', colors]].forEach((v, i) => { box(34 + i * 196, 780, 180, 66, 20); g.fillStyle = '#fffdf8'; g.fill(); text(v[0] + ' ' + v[1], 124 + i * 196, 826, 34, '#12162f', 164); });
+    text('Item Maker', 320, 878, 20, '#ffffff');
+    openModal(h('h2', null, '🃏 Trading card'), h('img', { class: 'cardimg', src: c.toDataURL('image/png'), alt: '' }),
+      h('p', { class: 'note' }, 'More parts, colors and effects make your card rarer. Turn the 3D view first to get another picture.'),
+      h('div', { class: 'modalrow' }, h('button', { class: 'btn go', onclick: () => { savePng(c, fileName() + '_card'); star('card'); } }, '💾 Save card'), h('button', { class: 'btn', onclick: closeModal }, 'Close')));
+    beep(lvl === 3 ? 'win' : 'magic'); if (lvl === 3) confetti();
+  }
+  // plays every step since the app was opened, from the first part to the finished item
+  let film = null;
+  function playFilm() {
+    const steps = undoStack.concat(last).filter(Boolean);
+    if (steps.length < 4) return toast('Build a few steps first, then watch your film.');
+    const final = last, wasTurn = orbit.autoRotate, wait = Math.min(500, Math.max(110, 10000 / steps.length)); let i = 0;
+    stopAct(); sel = null; multi = null; selGroup = null; afterSelect(); lookAtItem(); orbit.autoRotate = true; orbit.autoRotateSpeed = 6;
+    const bar = h('i', null), cover = h('div', { id: 'film', onclick: () => film && film() }, h('div', null, h('b', null, '🎬 Your building film'), h('span', { class: 'filmbar' }, bar), h('button', { class: 'btn small' }, '⏹ Stop')));
+    document.body.append(cover);
+    film = finished => {
+      clearInterval(timer); film = null; cover.remove(); orbit.autoRotate = wasTurn; orbit.autoRotateSpeed = 3; loadState(final, true);
+      if (finished === true) { beep('win'); confetti(); }
+    };
+    const timer = setInterval(() => {
+      if (i >= steps.length) return film(true);
+      state = readState(steps[i++]); bar.style.width = i / steps.length * 100 + '%'; refreshRig(); rebuildAll();
+    }, wait);
+  }
   document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; renderTab(); }));
   $('itemName').addEventListener('change', () => { state.name = $('itemName').value.trim() || 'My Item'; commit(); });
   $('btnUndo').onclick = undo; $('btnRedo').onclick = redo; $('btnSurprise').onclick = surprise;
   $('btnNew').onclick = () => { state.objects = []; state.groups = []; state.name = 'My Item'; sel = null; multi = null; selGroup = null; rebuildAll(); commit(); renderAll(); toast('Fresh start! (Undo brings the old item back)'); };
 
   window.addEventListener('keydown', e => {
+    if (film) { if (e.key === 'Escape') film(); return; }
     if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
     const k = e.key.toLowerCase(), o = getObj(sel), cmd = e.ctrlKey || e.metaKey;
     if (cmd && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
@@ -1204,7 +1352,7 @@
     else if (cmd && k === 'g') { e.preventDefault(); if (e.shiftKey) { if (selGroup) ungroup(selGroup); } else if (multi && !selGroup) groupPicked(); }
     else if (k === 'delete' || k === 'backspace') { if (o) removeMany([o.id]); else if (multi) removeMany(multi.slice()); }
     else if (k === '1') setTool('translate'); else if (k === '2') setTool('rotate'); else if (k === '3') setTool('scale'); else if (k === '4') setTool('model');
-    else if (k === 'f') focusSel();
+    else if (k === 'f') focusSel(); else if (k === 'm') setMirror(!mirror);
     else if (k.startsWith('arrow')) {   // tiny steps with the arrow keys
       const objs = pickedNow(); if (!objs.length) return;
       e.preventDefault(); const st = snap ? 0.25 : 0.05; let d;
@@ -1314,7 +1462,7 @@
     if (!src.length) return toast('This piece is empty.');
     src.forEach(o => { if (o.group) count[o.group] = (count[o.group] || 0) + 1; });
     const made = src.map(o => {
-      const n = normObj(o); n.id = uid(); delete n.group;
+      const n = normObj(o); n.id = uid(); delete n.group; delete n.twin;
       n.pos = [A.x + o.pos[0], A.y + o.pos[1], A.z + o.pos[2]].map(r3);
       if (o.group && count[o.group] >= 2) {
         if (!gmap[o.group]) { const g = (p.groups || []).find(x => x.id === o.group) || {}; gmap[o.group] = normGroup({ name: g.name, fx: g.fx }); state.groups.push(gmap[o.group]); }
@@ -1388,7 +1536,7 @@
         h('li', null, h('div', null, h('b', null, '🔗 Stick parts together. '), 'Press Join, click the parts, then press \u201cStick together\u201d. Now they move as one.')),
         h('li', null, h('div', null, h('b', null, '⭐ Use it again. '), 'Press “Save as piece” to keep a creation. It waits under Ready-made for your next build.')),
         h('li', null, h('div', null, h('b', null, '🚀 Send to Roblox. '), 'Press the green button and follow the steps.'))),
-      h('p', { class: 'note' }, 'Handy keys: ', h('kbd', null, '1'), ' ', h('kbd', null, '2'), ' ', h('kbd', null, '3'), ' ', h('kbd', null, '4'), ' tools \u00b7 ', h('kbd', null, '\u2190'), h('kbd', null, '\u2191'), h('kbd', null, '\u2192'), h('kbd', null, '\u2193'), ' tiny steps \u00b7 ', h('kbd', null, 'F'), ' find \u00b7 ', h('kbd', null, 'Ctrl'), '+', h('kbd', null, 'Z'), ' undo \u00b7 ', h('kbd', null, 'Ctrl'), '+', h('kbd', null, 'D'), ' copy \u00b7 ', h('kbd', null, 'Shift'), '+click pick more \u00b7 ', h('kbd', null, 'Ctrl'), '+', h('kbd', null, 'G'), ' stick together \u00b7 ', h('kbd', null, 'Delete'), ' remove'),
+      h('p', { class: 'note' }, 'Handy keys: ', h('kbd', null, '1'), ' ', h('kbd', null, '2'), ' ', h('kbd', null, '3'), ' ', h('kbd', null, '4'), ' tools \u00b7 ', h('kbd', null, '\u2190'), h('kbd', null, '\u2191'), h('kbd', null, '\u2192'), h('kbd', null, '\u2193'), ' tiny steps \u00b7 ', h('kbd', null, 'F'), ' find \u00b7 ', h('kbd', null, 'M'), ' mirror \u00b7 ', h('kbd', null, 'Ctrl'), '+', h('kbd', null, 'Z'), ' undo \u00b7 ', h('kbd', null, 'Ctrl'), '+', h('kbd', null, 'D'), ' copy \u00b7 ', h('kbd', null, 'Shift'), '+click pick more \u00b7 ', h('kbd', null, 'Ctrl'), '+', h('kbd', null, 'G'), ' stick together \u00b7 ', h('kbd', null, 'Delete'), ' remove'),
       h('div', { class: 'modalrow' }, h('button', { class: 'btn go', onclick: closeModal }, first ? 'Let\u2019s build!' : 'Got it'),
         first ? h('button', { class: 'btn pink', onclick: () => { closeModal(); surprise(); } }, '🎲 Surprise me') : null));
   }
@@ -1528,6 +1676,7 @@
     setLang(l);
     fixed.forEach(([n, k, v]) => { if (k === 'nodeValue') n.nodeValue = T(v); else n.setAttribute(k, T(v)); });
     $('btnStars').title = T('Your missions and stars'); $('btnPlay').textContent = T(playing ? '▶ Effects' : '⏸ Effects');
+    $('btnAct').textContent = T(act ? ACTS.find(a => a[0] === act)[1] : '🏃 Try it');
   }
   function switchLang(l) { store('itemmaker_lang', l); useLang(l); setBg(night); renderAll(); settingsDialog(); }
   function settingsDialog() {
@@ -1569,6 +1718,6 @@
   window.ItemMaker = {
     get state() { return state; }, exportRbxmx: () => exportRbxmx(state),
     // the Android back button: close what is open; false = nothing left to close
-    back() { if (!$('modal').classList.contains('hidden')) { closeModal(); return true; } if (document.body.className.includes('sheet-')) { setSheet(''); return true; } return false; },
+    back() { if (film) { film(); return true; } if (!$('modal').classList.contains('hidden')) { closeModal(); return true; } if (document.body.className.includes('sheet-')) { setSheet(''); return true; } return false; },
   };
 })();
