@@ -1,0 +1,11 @@
+# the key that signs the Android app must never be published
+*.keystore
+*.jks
+
+# build results (published as releases instead)
+android/build/
+*.apk
+*.idsig
+
+# local tool settings
+.claude/
