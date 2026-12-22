@@ -17,12 +17,23 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PushbackInputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.file.Files;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.zip.GZIPInputStream;
 
 /** Item Maker for Android: the same editor as on the computer, shown full screen, with the files saved to Downloads. */
 public class MainActivity extends Activity {
     private static final int PICK_FILE = 7;
     private WebView web;
+    private final ExecutorService loader = Executors.newFixedThreadPool(3);
     private ValueCallback<Uri[]> fileCallback;
 
     @Override
@@ -95,6 +106,60 @@ public class MainActivity extends Activity {
 
     /** What the editor can ask the phone to do. */
     private class Host {
+        /** Loads the shape or the picture of a Roblox item by its number, and keeps a copy on the phone. */
+        @JavascriptInterface
+        public void fetchAsset(final String id) {
+            if (id == null || !id.matches("\\d{1,18}")) return;
+            loader.execute(new Runnable() {
+                @Override
+                public void run() {
+                    String data = "";
+                    try {
+                        File dir = new File(getCacheDir(), "roblox"), f = new File(dir, id);
+                        byte[] b;
+                        if (f.exists()) b = Files.readAllBytes(f.toPath());
+                        else {
+                            b = download("https://assetdelivery.roblox.com/v1/asset/?id=" + id);
+                            dir.mkdirs();
+                            Files.write(f.toPath(), b);
+                        }
+                        data = Base64.encodeToString(b, Base64.NO_WRAP);
+                    } catch (Exception e) {
+                        // no connection, or Roblox does not hand it out: the editor keeps showing the flat picture
+                    }
+                    final String js = "window.RIM_ASSET && RIM_ASSET('" + id + "','" + data + "')";
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            web.evaluateJavascript(js, null);
+                        }
+                    });
+                }
+            });
+        }
+
+        private byte[] download(String url) throws Exception {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(12000);
+            c.setReadTimeout(12000);
+            try (PushbackInputStream raw = new PushbackInputStream(c.getInputStream(), 2)) {
+                // Roblox may send it packed
+                int a = raw.read(), b = raw.read();
+                if (b >= 0) raw.unread(b);
+                if (a >= 0) raw.unread(a);
+                InputStream in = a == 0x1f && b == 0x8b ? new GZIPInputStream(raw) : raw;
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] part = new byte[16384];
+                for (int n; (n = in.read(part)) > 0; ) {
+                    out.write(part, 0, n);
+                    if (out.size() > 12000000) throw new Exception("too big");
+                }
+                return out.toByteArray();
+            } finally {
+                c.disconnect();
+            }
+        }
+
         /** Opens a download page in the browser. Only GitHub, where the updates are. */
         @JavascriptInterface
         public void open(final String url) {

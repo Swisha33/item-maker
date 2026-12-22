@@ -309,3 +309,28 @@ input[type=text], input[type=number] { background: var(--panel-2); }
 .filmbar i { display: block; height: 100%; width: 0; background: var(--go); }
 @media (min-width: 901px) and (max-width: 1300px) { #viewopts .chip, #viewopts .seg button { padding: 3px 7px; font-size: 12px; } }
 @media (max-width: 900px), (max-height: 520px) { #tools button span { font-size: 10px; } }
+
+/* texture editor and Roblox catalogue */
+#modalBox.wide { width: min(820px, 100%); }
+.texsides { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.texside { border: 2px solid var(--line); border-radius: 10px; background: var(--card); padding: 4px 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11.5px; font-weight: 600; }
+.texside:hover { background: var(--hover); }
+.texside.on { border-color: var(--blue); }
+.texside .sidepic { width: 34px; height: 34px; border-radius: 6px; border: 1.5px solid var(--edge); image-rendering: pixelated; }
+#props .texside { font-size: 10px; }
+#props .texside .sidepic { width: 28px; height: 28px; }
+.texrow { display: flex; gap: 16px; margin-top: 12px; align-items: flex-start; }
+.texleft { flex: 0 0 340px; max-width: 100%; position: relative; }
+.texcanvas { width: 100%; aspect-ratio: 1; display: block; border: 3px solid var(--edge); border-radius: 10px; touch-action: none; cursor: crosshair; }
+.texlook { display: block; width: 110px; height: 110px; margin: 6px auto 0; }
+.textools { flex: 1 1 240px; min-width: 0; }
+.texsub { font-weight: 600; font-size: 13px; margin: 9px 0 4px; color: var(--ink-soft); }
+.catbtn { width: 100%; justify-content: center; margin-bottom: 8px; }
+.catgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin: 8px 0; max-height: 52vh; overflow-y: auto; padding: 2px; }
+.catgrid .tile { min-height: 118px; }
+.catgrid .tile img { width: 76px; height: 76px; object-fit: contain; }
+.catgrid .nopic { font-size: 40px; line-height: 76px; }
+.catgrid .pname { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; }
+.flatnote { border: 2px dashed var(--line); border-radius: 12px; padding: 8px 11px; font-size: 13.5px; }
+@media (max-width: 700px) { .texrow { flex-direction: column; align-items: stretch; } .texleft { flex: none; width: 100%; max-width: 330px; margin: 0 auto; } .texlook { display: none; } .texside { font-size: 10px; } }
+.textools .swatches { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; }

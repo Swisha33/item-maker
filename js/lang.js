@@ -39,6 +39,19 @@
     'Picture, trading card or film of your item': 'Bild, Sammelkarte oder Film von deinem Item', 'Show your item': 'Zeig dein Item', 'Picture': 'Bild', 'Trading card': 'Sammelkarte', 'Building film': 'Bau-Film', 'Your building film': 'Dein Bau-Film', 'Stop': 'Stopp', 'Save card': 'Karte speichern',
     'Common': 'Normal', 'Rare': 'Selten', 'Epic': 'Episch', 'Legendary': 'Legendär', 'More parts, colors and effects make your card rarer. Turn the 3D view first to get another picture.': 'Mit mehr Teilen, Farben und Effekten wird deine Karte seltener. Dreh vorher die 3D-Ansicht, um ein anderes Bild zu bekommen.',
     'Build a few steps first, then watch your film.': 'Bau erst ein paar Schritte, dann gibt es deinen Film.', 'Build with the mirror': 'Bau mit dem Spiegel', 'Let the dummy run': 'Lass die Figur rennen', 'Make a trading card': 'Mach eine Sammelkarte', 'mirror ·': 'Spiegel ·',
+    // sides, texture editor
+    'Sides': 'Seiten', 'Back': 'Hinten', 'The sides can be painted as soon as the real 3D shape is loaded.': 'Die Seiten kannst du anmalen, sobald die echte 3D-Form geladen ist.', 'Paint one side of a part: click the side': 'Eine Seite anmalen: Klick die Seite an', 'Click the side you want to paint.': 'Klick die Seite an, die du anmalen willst.', 'Paint the sides': 'Seiten anmalen', 'Paint this side': 'Diese Seite anmalen',
+    'Pencil': 'Stift', 'Fill': 'Füllen', 'Eraser': 'Radierer', 'Pick a color': 'Farbe holen', 'Paint both halves at once': 'Beide Hälften gleichzeitig malen', '↶ Undo': '↶ Zurück', 'Patterns': 'Muster', 'Pixels': 'Pixel',
+    'Stripes': 'Streifen', 'Checkers': 'Karo', 'Diagonal': 'Schräg', 'Dots': 'Punkte', 'Bricks': 'Ziegel', 'Planks': 'Bretter', 'Camo': 'Tarnmuster', 'Tiger': 'Tiger', 'Frame': 'Rahmen',
+    'Picture from a file': 'Bild aus Datei', 'On all sides': 'Auf alle Seiten', 'Clear': 'Leeren', 'Done': 'Fertig', 'This picture could not be opened.': 'Dieses Bild ließ sich nicht öffnen.', 'Remove all pictures': 'Alle Bilder entfernen',
+    'This shape is not flat. The paint follows it in small steps, and only where the shape is.': 'Diese Form ist nicht flach. Die Farbe folgt ihr in kleinen Stufen, und nur dort, wo die Form ist.',
+    'Click a side to paint it: colors, patterns, pixels or your own picture.': 'Klick eine Seite an und male sie an: Farben, Muster, Pixel oder dein eigenes Bild.', 'Paint a side': 'Male eine Seite an', 'Use a Roblox item': 'Benutze ein Roblox-Item',
+    // Roblox catalogue
+    'Roblox catalogue': 'Roblox-Katalog', 'Roblox item': 'Roblox-Item', 'Items made by Roblox. Click one, then change its color, size, sides and effects.': 'Items von Roblox. Klick eins an und ändere dann Farbe, Größe, Seiten und Effekte.',
+    'Search': 'Suchen', 'Search, for example: crown': 'Suchen, zum Beispiel: crown', 'Hats': 'Hüte', 'Hair': 'Haare', '🌟 All': '🌟 Alle', 'Nothing found. Try another word (the names are in English).': 'Nichts gefunden. Probier ein anderes Wort (die Namen sind englisch).',
+    'The items belong to Roblox. Use them in your own Roblox games, but do not sell them as your own. Pictures and shapes are loaded from Roblox.': 'Die Items gehören Roblox. Benutze sie in deinen eigenen Roblox-Spielen, aber verkaufe sie nicht als deine eigenen. Bilder und Formen werden von Roblox geladen.',
+    'Here in the browser you see these items as a flat picture. In Roblox Studio they are real 3D. To see 3D here too, open Item Maker with “Start Item Maker” (Windows) or use the Android app.': 'Hier im Browser siehst du diese Items als flaches Bild. In Roblox Studio sind sie echtes 3D. Für 3D auch hier: Öffne den Item Maker mit „Start Item Maker“ (Windows) oder nimm die Android-App.',
+    'It is on! Change its color, size and effects.': 'Es sitzt! Ändere Farbe, Größe und Effekte.', 'Original look': 'Original', 'One color': 'Eine Farbe', 'White keeps the original colors. Every other color is mixed in.': 'Weiß lässt die Originalfarben. Jede andere Farbe wird dazugemischt.',
     // materials
     'Plastic': 'Plastik', 'Smooth': 'Glatt', 'Neon glow': 'Neonlicht', 'Metal': 'Metall', 'Shiny foil': 'Glanzfolie', 'Glass': 'Glas', 'Ice': 'Eis', 'Wood': 'Holz', 'Fabric': 'Stoff', 'Marble': 'Marmor', 'Sand': 'Sand', 'Steel plate': 'Stahlplatte', 'Force field': 'Kraftfeld',
     // particles
@@ -158,6 +171,7 @@
     [/^Add an? (.+)$/, m => T(m[1]) + ' hinzufügen'],
     [/^Add (.+) to this build$/, m => T(m[1]) + ' hier einbauen'],
     [/^Add (.+)$/, m => T(m[1]) + ' hinzufügen'],
+    [/^(\d+) items$/, m => m[1] + ' Items'],
     [/^Options for (.+)$/, m => 'Optionen für ' + T(m[1])],
     [/^Push the (\w+) side in$/, m => 'Die ' + SIDE[m[1]] + ' Seite reindrücken'],
     [/^Pull the (\w+) side out$/, m => 'Die ' + SIDE[m[1]] + ' Seite rausziehen'],

@@ -12,7 +12,7 @@ bash android/build.sh
 python - <<'PY'
 import zipfile, pathlib
 with zipfile.ZipFile('android/build/ItemMaker-web.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-    for p in [pathlib.Path('index.html')] + sorted(q for d in ('css', 'js', 'vendor') for q in pathlib.Path(d).rglob('*') if q.is_file()):
+    for p in [pathlib.Path('index.html'), pathlib.Path('Start Item Maker.bat'), pathlib.Path('tools/start.ps1')] + sorted(q for d in ('css', 'js', 'vendor') for q in pathlib.Path(d).rglob('*') if q.is_file()):
         z.write(p)
 PY
 git push origin HEAD

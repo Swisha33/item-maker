@@ -1,7 +1,7 @@
 /* Item Maker - turns the item into a Roblox Studio model file (.rbxmx) and an .obj mesh */
 (function () {
   'use strict';
-  const { bake, MATS, PRESETS, TEX_URL, ATTACH, DEG } = window.RIM;
+  const { bake, MATS, PRESETS, TEX_URL, ATTACH, DEG, SIDES, PIC } = window.RIM;
 
   const n = v => { const r = Math.round(v * 100000) / 100000; return Object.is(r, -0) ? 0 : r; };
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -49,12 +49,17 @@
       else if (p.shape === 'CornerWedge') cls = 'CornerWedgePart';
       else if (p.shape === 'Ball') { if (near(s.x, s.y) && near(s.y, s.z)) shape = 0; else mesh = 3; }
       else if (p.shape === 'Cylinder') { if (near(s.y, s.z)) shape = 2; else mesh = 4; }
-      if (mesh !== '') mesh = `<Item class="SpecialMesh" referent="${R()}"><Properties><string name="Name">Mesh</string><token name="MeshType">${mesh}</token></Properties></Item>`;
+      if (p.shape === 'Mesh') {   // an item from Roblox: its shape and picture are named by number, Studio loads them
+        const a = o.asset, k = [s.x / a.bs[0], s.y / a.bs[1], s.z / a.bs[2]], skin = a.tex && !o.plain;
+        mesh = `<Item class="SpecialMesh" referent="${R()}"><Properties><string name="Name">Mesh</string><token name="MeshType">5</token>` +
+          `<Content name="MeshId"><url>rbxassetid://${a.mesh}</url></Content>` + (skin ? `<Content name="TextureId"><url>rbxassetid://${a.tex}</url></Content>` : '') +
+          v3('Scale', ...k) + v3('Offset', ...k.map((v, i) => -v * a.bc[i])) + (skin ? v3('VertexColor', r / 255, g / 255, b / 255) : v3('VertexColor', 1, 1, 1)) + `</Properties></Item>`;
+      } else if (mesh !== '') mesh = `<Item class="SpecialMesh" referent="${R()}"><Properties><string name="Name">Mesh</string><token name="MeshType">${mesh}</token></Properties></Item>`;
       return `<Item class="${cls}" referent="${refId}"><Properties>` +
         `<string name="Name">${esc(name)}</string><bool name="Anchored">false</bool>` +
         `<bool name="CanCollide">false</bool><bool name="Massless">true</bool>` + cf('CFrame', M) +
         `<Color3uint8 name="Color3uint8">${(0xFF000000 + (r << 16) + (g << 8) + b)}</Color3uint8>` +
-        `<token name="Material">${(MATS[o.mat] || MATS.Plastic).id}</token>` +
+        `<token name="Material">${(o.kind !== 'rbx' && MATS[o.mat] || MATS.Plastic).id}</token>` +
         `<float name="Transparency">${n(o.alpha)}</float><float name="Reflectance">0</float>` +
         (cls === 'Part' ? `<token name="shape">${shape}</token>` : '') +
         `<token name="TopSurface">0</token><token name="BottomSurface">0</token>` +
@@ -63,6 +68,20 @@
     }
     const weld = (name, p0, p1, c0, c1) => `<Item class="Weld" referent="${R()}"><Properties><string name="Name">${name}</string>` +
       `<Ref name="Part0">${p0}</Ref><Ref name="Part1">${p1}</Ref>${cf('C0', c0)}${cf('C1', c1)}</Properties></Item>`;
+
+    // A picture on a side: a thin see-through part in front of it carries the pixels as colored frames, so nothing has to be uploaded.
+    function pictureXml(o, key, OM, root, rootInv, f, deep) {
+      const s = SIDES[key], at = PIC.sideFrame(o, key, 0.012 - 0.025, deep), ref = R(), cell = 512 / f.n;
+      const M = OM.clone().multiply(new THREE.Matrix4().makeBasis(s.r.clone().negate(), s.up, s.d.clone().negate()).setPosition(at.pos));
+      const ud = (name, x, y) => `<UDim2 name="${name}"><XS>0</XS><XO>${x}</XO><YS>0</YS><YO>${y}</YO></UDim2>`;
+      const frames = PIC.rects(f).map(q => `<Item class="Frame" referent="${R()}"><Properties><string name="Name">P</string><int name="BorderSizePixel">0</int>` +
+        `${c3('BackgroundColor3', q.c)}${ud('Position', q.x * cell, q.y * cell)}${ud('Size', q.w * cell, q.h * cell)}</Properties></Item>`).join('');
+      return `<Item class="Part" referent="${ref}"><Properties><string name="Name">Picture ${s.label}</string><bool name="Anchored">false</bool><bool name="CanCollide">false</bool><bool name="Massless">true</bool>` +
+        cf('CFrame', M) + `<float name="Transparency">1</float><token name="shape">1</token>` + v3('size', Math.max(at.w, 0.05), Math.max(at.h, 0.05), 0.05) + `</Properties>` +
+        `<Item class="SurfaceGui" referent="${R()}"><Properties><string name="Name">Picture</string><token name="Face">5</token><token name="SizingMode">0</token>` +
+        `<Vector2 name="CanvasSize"><X>512</X><Y>512</Y></Vector2><float name="LightInfluence">${o.mat === 'Neon' ? 0 : 1}</float></Properties>${frames}</Item></Item>` +
+        weld('PartWeld', root, ref, rootInv.clone().multiply(M), I);
+    }
 
     let joints = '', groupXml = '';
     const ax = (axis, v) => `Vector3.new(${axis === 'x' ? n(v) : 0}, ${axis === 'y' ? n(v) : 0}, ${axis === 'z' ? n(v) : 0})`;
@@ -103,6 +122,7 @@
         extra += partXml(refs[i], base + i, prims[i], mats[i], o, i === emitAt ? emitter : '');
         extra += weld('PartWeld', refs[0], refs[i], rootInv.clone().multiply(mats[i]), I);
       }
+      if (o.faces) Object.keys(o.faces).forEach(k => { PIC.layers(o.faces[k]).forEach(l => { extra += pictureXml(o, k, OM, refs[0], rootInv, l[1], l[0]); }); });
       if (fx.glow) {
         extra += `<Item class="PointLight" referent="${R()}"><Properties><string name="Name">Glow</string>` +
           `<float name="Brightness">${n(fx.glowBright)}</float><float name="Range">${n(fx.glowRange)}</float>${c3('Color', fx.glowColor)}<bool name="Shadows">false</bool></Properties></Item>`;
@@ -176,6 +196,21 @@ local effects = {
 ${anims.join('\n')}
 }
 
+-- items from the Roblox catalogue keep their color and size in a mesh
+local function fileMesh(p)
+	local m = p:FindFirstChildOfClass("SpecialMesh")
+	return m and m.MeshType == Enum.MeshType.FileMesh and m or nil
+end
+local function getColor(p)
+	local m = fileMesh(p)
+	if m and m.TextureId ~= "" then return Color3.new(m.VertexColor.X, m.VertexColor.Y, m.VertexColor.Z) end
+	return p.Color
+end
+local function setColor(p, c)
+	local m = fileMesh(p)
+	if m and m.TextureId ~= "" then m.VertexColor = Vector3.new(c.R, c.G, c.B) else p.Color = c end
+end
+
 local list = {}
 for _, fx in ipairs(effects) do
 	local joint = handle:WaitForChild(fx.joint, 10)
@@ -191,11 +226,13 @@ for _, fx in ipairs(effects) do
 				table.insert(e.welds, { weld = d, c0 = d.C0 })
 			end
 		end
-		e.see, e.sizes, e.colors, e.bright = {}, {}, {}, {}
+		e.see, e.sizes, e.colors, e.bright, e.meshes = {}, {}, {}, {}, {}
 		for i, p in ipairs(e.parts) do
 			e.see[i] = p.Transparency
 			e.sizes[i] = p.Size
-			e.colors[i] = p.Color
+			e.colors[i] = getColor(p)
+			local m = fileMesh(p)
+			if m then table.insert(e.meshes, { mesh = m, scale = m.Scale, offset = m.Offset }) end
 		end
 		for i, l in ipairs(e.lights) do e.bright[i] = l.Brightness end
 		table.insert(list, e)
@@ -235,20 +272,21 @@ RunService.Heartbeat:Connect(function(dt)
 		if fx.pulse then
 			local k = 1 + math.sin(t * fx.pulseSpeed * TAU) * fx.pulse
 			for i, p in ipairs(e.parts) do p.Size = e.sizes[i] * k end
+			for _, m in ipairs(e.meshes) do m.mesh.Scale = m.scale * k; m.mesh.Offset = m.offset * k end
 			for _, w in ipairs(e.welds) do w.weld.C0 = CFrame.new(w.c0.Position * k) * w.c0.Rotation end
 			e.joint.C1 = CFrame.new(e.c1.Position * k) * e.c1.Rotation
 		end
 		if fx.rainbow then
 			local color = Color3.fromHSV((t * fx.rainbow) % 1, 0.85, 1)
-			for _, p in ipairs(e.parts) do p.Color = color end
+			for _, p in ipairs(e.parts) do setColor(p, color) end
 			for _, l in ipairs(e.lights) do l.Color = color end
 		elseif fx.disco then
 			local color = Color3.fromHSV((math.floor(t * fx.disco) * 0.381966) % 1, 0.85, 1)
-			for _, p in ipairs(e.parts) do p.Color = color end
+			for _, p in ipairs(e.parts) do setColor(p, color) end
 			for _, l in ipairs(e.lights) do l.Color = color end
 		elseif fx.fade then
 			local k = (math.sin(t * fx.fadeSpeed * TAU) + 1) / 2
-			for i, p in ipairs(e.parts) do p.Color = e.colors[i]:Lerp(fx.fade, k) end
+			for i, p in ipairs(e.parts) do setColor(p, e.colors[i]:Lerp(fx.fade, k)) end
 		end
 		if fx.blink then
 			local k = (math.sin(t * fx.blink * TAU) + 1) / 2
@@ -273,6 +311,7 @@ end)
   function exportObj(state) {
     let out = '# Made with Item Maker\n', base = 1;
     state.objects.forEach((o, idx) => {
+      if (o.kind === 'rbx') return;   // shapes that belong to Roblox are not handed out as files
       const OM = objMatrix(o);
       out += `o ${(o.name || o.kind).replace(/\s+/g, '_')}_${idx + 1}\n`;
       bake(o).forEach(p => {

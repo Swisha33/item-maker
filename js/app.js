@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   THREE.ColorManagement.legacyMode = false;
-  const { KIND_GROUPS, cleanText, textCells, KINDS, KIND_ORDER, bake, GEO, MATS, PRESETS, ATTACH, TEMPLATES, DEG, particleCfg, exportRbxmx, exportObj, T, setLang, getLang } = window.RIM;
+  const { KIND_GROUPS, cleanText, textCells, KINDS, KIND_ORDER, bake, GEO, MATS, PRESETS, ATTACH, TEMPLATES, DEG, particleCfg, exportRbxmx, exportObj, T, setLang, getLang, SIDES, PIC, RBX } = window.RIM;
   const SRGB = THREE.SRGBColorSpace, TAU = Math.PI * 2;
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const $ = id => document.getElementById(id);
@@ -43,6 +43,7 @@
       pos: (o.pos || [0, 0, 0]).slice(), rot: (o.rot || [0, 0, 0]).slice(), scale: (o.scale || KINDS[o.kind].def).slice(),
       color: o.color || '#ffffff', mat: MATS[o.mat] ? o.mat : 'Plastic', alpha: o.alpha || 0, flip: !!o.flip,
       fx: Object.assign({}, FX0, o.fx || {}), text: o.kind === 'text' ? cleanText(o.text) : undefined, group: o.group || undefined, twin: o.twin || undefined,
+      faces: PIC.normFaces(o.faces), asset: o.kind === 'rbx' && RBX.okAsset(o.asset) ? RBX.normAsset(o.asset) : undefined, plain: (o.kind === 'rbx' && o.plain) || undefined,
     };
   }
   const normGroup = g => ({ id: g.id || uid(), name: g.name || 'Group', fx: Object.assign({}, FX0, g.fx || {}) });
@@ -149,9 +150,10 @@
   /* ---------------- building parts ---------------- */
   function makeMaterial(o, thumb) {
     const M = MATS[o.mat] || MATS.Plastic, color = new THREE.Color(o.color);
-    let op = 1 - o.alpha; if (M.glass) op = Math.min(op, 0.55);
+    let op = 1 - o.alpha; if (M.glass && o.kind !== 'rbx') op = Math.min(op, 0.55);
     let m;
-    if (M.neon) m = new THREE.MeshBasicMaterial({ color });
+    if (o.kind === 'rbx') m = new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0, envMapIntensity: 0.6 });
+    else if (M.neon) m = new THREE.MeshBasicMaterial({ color });
     else if (M.ff) { m = new THREE.MeshBasicMaterial({ color, blending: THREE.AdditiveBlending, depthWrite: false }); op = Math.min(op, 0.45); }
     else m = new THREE.MeshStandardMaterial({ color, roughness: M.r, metalness: thumb ? M.m * 0.35 : M.m, envMapIntensity: 0.9 });
     m.userData.baseOp = op;
@@ -159,17 +161,33 @@
     return m;
   }
   let stencilN = 0;
-  const freeGroup = g => { g.userData.mat.dispose(); if (g.userData.omat) g.userData.omat.dispose(); };
+  const freeGroup = g => { g.userData.mat.dispose(); if (g.userData.omat) g.userData.omat.dispose(); g.userData.fmats.forEach(m => m.dispose()); };
+  const SHEET = new THREE.PlaneGeometry(1, 1), CARD = new THREE.PlaneGeometry(1, 1).rotateY(Math.PI);
   function buildGroup(o, thumb) {
     const g = new THREE.Group(), an = new THREE.Group(), mat = makeMaterial(o, thumb), meshes = [];
     g.position.set(...o.pos); g.rotation.set(o.rot[0] * DEG, o.rot[1] * DEG, o.rot[2] * DEG); g.add(an);
     an.matrixAutoUpdate = false;
-    const glowy = o.mat === 'Neon' || o.mat === 'ForceField';
+    const glowy = o.kind !== 'rbx' && (o.mat === 'Neon' || o.mat === 'ForceField');
     for (const p of bake(o)) {
       const m = new THREE.Mesh(GEO[p.shape], mat);
       m.position.copy(p.pos); m.quaternion.copy(p.q); m.scale.copy(p.size); m.userData.bloom = glowy;
+      if (p.shape === 'Mesh') {   // an item from Roblox; a flat picture stands there until its real shape is loaded
+        const r = o.asset ? RBX.get(o.asset) : {}; m.geometry = r.geo || GEO.Block;
+        if (r.geo) mat.map = o.plain ? null : r.skin;
+        else if (r.flat) { const s = Math.max(p.size.x, p.size.y) * 1.35; m.geometry = CARD; m.scale.set(s, s, 1); mat.map = r.flat; mat.side = THREE.DoubleSide; mat.alphaTest = 0.4; }
+        else mat.wireframe = true;
+      }
       an.add(m); meshes.push(m);
     }
+    const fmats = [];
+    if (o.faces) Object.keys(o.faces).forEach(k => {   // the pictures on the sides
+      PIC.layers(o.faces[k]).forEach(([deep, pic]) => {
+      const f = PIC.sideFrame(o, k, 0.008, deep), map = PIC.texture(pic);
+      const fm = glowy ? new THREE.MeshBasicMaterial({ map, transparent: true, alphaTest: 0.5 }) : new THREE.MeshStandardMaterial({ map, transparent: true, alphaTest: 0.5, roughness: 0.7, envMapIntensity: 0.6 });
+      const s = new THREE.Mesh(SHEET, fm); s.position.copy(f.pos); s.quaternion.copy(f.q); s.scale.set(f.w, f.h, 1); s.raycast = () => {};
+      an.add(s); fmats.push(fm);
+      });
+    });
     let omat = null;
     if (o.fx.outline) {
       // A slightly bigger copy seen from the inside makes the outline. The part marks the pixels it covers,
@@ -184,7 +202,7 @@
     }
     let light = null;
     if (o.fx.glow && !thumb) { light = new THREE.PointLight(o.fx.glowColor, 1, o.fx.glowRange, 1.6); an.add(light); }
-    g.userData = { id: o.id, anim: an, mat, omat, meshes, light };
+    g.userData = { id: o.id, anim: an, mat, omat, fmats, meshes, light };
     return g;
   }
   const itemRoot = new THREE.Group(); scene.add(itemRoot);
@@ -321,7 +339,7 @@
     const o = getObj(id); if (!o) return select(null);
     if (brush && !additive) {
       const b = JSON.parse(brush);
-      o.color = b.color; o.mat = b.mat; o.alpha = b.alpha; o.fx = Object.assign({}, FX0, b.fx);
+      o.color = b.color; o.mat = b.mat; o.alpha = b.alpha; o.fx = Object.assign({}, FX0, b.fx); o.faces = PIC.normFaces(b.faces); if (!o.faces) delete o.faces;
       rebuild(o); commit(); return;
     }
     if (additive) {
@@ -351,6 +369,7 @@
     const additive = joinMode || e.shiftKey || e.ctrlKey || e.metaKey;
     aim(e);
     const hit = ray.intersectObjects(itemRoot.children, true)[0];
+    if (texMode) { if (hit) { const g = hit.object.parent.parent, id = g.userData.id, side = sideOfHit(hit, g); setTexMode(false); select(id); texDialog(id, side); } return; }
     if (hit) clickPart(hit.object.parent.parent.userData.id, additive); else if (!additive && !brush) select(null);
   });
 
@@ -395,7 +414,7 @@
   });
   window.addEventListener('pointerup', () => { if (!faceDrag) return; faceDrag = null; orbit.enabled = true; commit(); star('model'); });
   function placeFaces() {
-    const o = tool === 'model' && !multi && getObj(sel), g = o && groups.get(sel);
+    const o = tool === 'model' && !texMode && !multi && getObj(sel), g = o && groups.get(sel);
     faceRoot.visible = !!g; if (!g) return;
     const k = camera.position.distanceTo(g.position) * 0.1;
     faceBtns.forEach(b => {
@@ -405,12 +424,14 @@
     });
   }
   function setBrush(o) {
-    brush = o ? JSON.stringify({ color: o.color, mat: o.mat, alpha: o.alpha, fx: o.fx }) : null;
+    brush = o ? JSON.stringify({ color: o.color, mat: o.mat, alpha: o.alpha, fx: o.fx, faces: o.faces }) : null;
+    if (o && texMode) setTexMode(false);
     $('btnBrush').classList.toggle('on', !!brush); canvas.style.cursor = brush ? 'copy' : '';
     if (brush) toast('🖌️ Now click other parts to give them the same look. Click Look again to stop.');
   }
   function focusSel() {
     const ids = multi || (sel ? [sel] : state.objects.map(o => o.id)), b = new THREE.Box3();
+    itemRoot.updateMatrixWorld(true);
     ids.forEach(id => { const g = groups.get(id); if (g) g.userData.meshes.forEach(m => b.expandByObject(m)); });
     if (b.isEmpty()) return lookAtItem();
     const sp = b.getBoundingSphere(new THREE.Sphere()), dir = camera.position.clone().sub(orbit.target).normalize();
@@ -648,17 +669,17 @@
   const tScene = new THREE.Scene(), tCam = new THREE.PerspectiveCamera(30, 1, 0.1, 200), tHold = new THREE.Group();
   tScene.add(new THREE.HemisphereLight(0xffffff, 0x666688, 0.85)); tScene.add(tHold);
   const tSun = new THREE.DirectionalLight(0xffffff, 0.8); tSun.position.set(3, 6, -5); tScene.add(tSun);
-  function makeThumb(objs, fromBehind) {
+  function makeThumb(objs, fromBehind, dir) {
     tHold.clear();
     objs.forEach(o => tHold.add(buildGroup(normObj(o), true)));
     const b = new THREE.Box3().setFromObject(tHold), s = new THREE.Sphere(); b.getBoundingSphere(s);
     const d = Math.max(s.radius, 0.2) / Math.sin(15 * DEG) * 1.02;
-    tCam.position.copy(s.center).add(V(0.45, 0.4, fromBehind ? 1 : -1).normalize().multiplyScalar(d)); tCam.lookAt(s.center);
+    tCam.position.copy(s.center).add((dir ? dir.clone().multiplyScalar(2.2).add(V(0.45, dir.y ? 0 : 0.5, dir.z ? 0 : -0.45)) : V(0.45, 0.4, fromBehind ? 1 : -1)).normalize().multiplyScalar(d)); tCam.lookAt(s.center);
     tRenderer.render(tScene, tCam);
     tHold.children.forEach(freeGroup);
     return tRenderer.domElement.toDataURL('image/png');
   }
-  const kindThumb = {}, tplThumb = {}, matThumb = {};
+  const kindThumb = {}, tplThumb = {}, matThumb = {}, partPic = o => o.kind === 'rbx' ? RBX.url(o.asset) : kindThumb[o.kind];
 
   /* ---------------- sounds, missions, ideas ---------------- */
   const SND = { add: [[520, .09], [780, .12]], del: [[300, .1, 'triangle'], [180, .14, 'triangle']], pop: [[660, .07]], magic: [[880, .06], [1175, .06], [1568, .12]],
@@ -686,7 +707,8 @@
   // missions: try each thing once and earn its star
   const MISSIONS = [['add', '🧊', 'Add a shape'], ['paint', '🎨', 'Paint a part'], ['model', '🧲', 'Pull a side with Model'], ['fx', '✨', 'Switch on an effect'],
     ['join', '🔗', 'Stick parts together'], ['twin', '⇋', 'Make a twin or make more'], ['piece', '⭐', 'Save a piece'], ['photo', '📷', 'Take a photo'], ['send', '🚀', 'Send it to Roblox'],
-    ['mirror', '🦋', 'Build with the mirror'], ['try', '🏃', 'Let the dummy run'], ['card', '🃏', 'Make a trading card']];
+    ['mirror', '🦋', 'Build with the mirror'], ['try', '🏃', 'Let the dummy run'], ['card', '🃏', 'Make a trading card'],
+    ['tex', '🖼️', 'Paint a side'], ['rbx', '🛍️', 'Use a Roblox item']];
   let done = {}; try { done = JSON.parse(stored('itemmaker_stars') || '{}') || {}; } catch (e) { done = {}; }
   const starCount = () => MISSIONS.filter(m => done[m[0]]).length;
   const syncStars = () => { $('btnStars').textContent = '⭐ ' + starCount() + '/' + MISSIONS.length; };
@@ -730,7 +752,7 @@
     f.glowColor = f.trailColor = o.color; o.fx = Object.assign({}, FX0, f);
   }
   function syncMeter() {
-    const n = state.objects.reduce((a, o) => a + bake(o).length, 0), m = $('meter');
+    const n = state.objects.reduce((a, o) => a + bake(o).length + PIC.countLayers(o.faces), 0), m = $('meter');
     m.textContent = '🧱 ' + n; m.className = 'chip meter ' + (n > 400 ? 'bad' : n > 150 ? 'warn' : 'ok');
     m.title = T('Your item is made of ' + n + ' Roblox parts. ' + (n > 400 ? 'That is a lot. It can make a game slow.' : n > 150 ? 'That is quite a lot.' : 'That is nice and light.'));
   }
@@ -778,7 +800,7 @@
     const s = JSON.parse(json);
     return {
       name: s.name || 'My Item', rig: ['R15', 'R6', 'none'].includes(s.rig) ? s.rig : 'R15', attach: ATTACH[s.attach] ? s.attach : 'hat',
-      objects: (s.objects || []).filter(o => KINDS[o.kind]).map(normObj), groups: (s.groups || []).map(normGroup),
+      objects: (s.objects || []).filter(o => KINDS[o.kind] && (o.kind !== 'rbx' || RBX.okAsset(o.asset))).map(normObj), groups: (s.groups || []).map(normGroup),
     };
   }
   function loadState(json, keepHistory) {
@@ -840,7 +862,7 @@
     if (mirror) {
       const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rot[0] * DEG, o.rot[1] * DEG, o.rot[2] * DEG));
       q.set(q.x, -q.y, -q.z, q.w); const e = new THREE.Euler().setFromQuaternion(q);
-      n.rot = [e.x, e.y, e.z].map(a => r3(a / DEG)); n.pos[0] = r3(-o.pos[0] + shift); n.flip = !o.flip; mirrorFx(n.fx);
+      n.rot = [e.x, e.y, e.z].map(a => r3(a / DEG)); n.pos[0] = r3(-o.pos[0] + shift); n.flip = !o.flip; mirrorFx(n.fx); n.faces = PIC.mirrorFaces(n.faces);
       n.name = /right/i.test(o.name) ? o.name.replace(/right/i, 'Left') : /left/i.test(o.name) ? o.name.replace(/left/i, 'Right') : o.name + ' twin';
     } else { n.pos[0] = r3(n.pos[0] + shift); n.name = o.name + ' copy'; }
     return n;
@@ -960,13 +982,196 @@
     toast('Surprise: ' + t.name + '! Change anything you like.'); beep('magic');
   }
 
+  /* ---------------- texture editor: paint every side of a part ---------------- */
+  let texMode = false;
+  function setTexMode(v) {
+    texMode = v; $('btnTex').classList.toggle('on', v); if (v) { setBrush(null); if (joinMode) setJoin(false); toast('Click the side you want to paint.'); }
+    if (v) { tc.detach(); faceRoot.visible = false; } else attachGizmo();   // the arrows would be in the way
+    canvas.style.cursor = v ? 'crosshair' : '';
+  }
+  // which side of the part was clicked
+  function sideOfHit(hit, g) {
+    if (!hit.face) return 'front';
+    const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion()).invert());
+    return Object.keys(SIDES).reduce((a, k) => SIDES[k].d.dot(n) > SIDES[a].d.dot(n) + 1e-3 ? k : a, 'front');
+  }
+  // a small picture of one side: the color of the part with the painting on it
+  function sidePic(o, key) {
+    const c = h('canvas', { class: 'sidepic' }), f = o.faces && o.faces[key]; c.width = c.height = 32;
+    const g = c.getContext('2d'); g.fillStyle = o.color; g.fillRect(0, 0, 32, 32); g.imageSmoothingEnabled = false;
+    if (f) g.drawImage(PIC.texture(f).image, 0, 0, 32, 32);
+    return c;
+  }
+  // for each pixel: 0 = empty air (or too far away from this side), 1 to 8 = the shape is there, and how deep
+  function sideMask(o, key, n) {
+    if (o.kind === 'block') return null;
+    const g = buildGroup(normObj(Object.assign({}, o, { pos: [0, 0, 0], rot: [0, 0, 0], faces: undefined })), true); g.updateMatrixWorld(true);
+    const f = PIC.sideFrame(o, key, 1), s = SIDES[key], rc = new THREE.Raycaster(), out = [];
+    const thick = Math.max(0.001, Math.abs(PIC.bounds(o).getSize(V(0, 0, 0)).dot(s.d)));
+    rc.far = 1 + Math.max(0.06, thick * 0.499);
+    g.userData.meshes.forEach(m => { m.material.side = THREE.DoubleSide; });
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      rc.set(f.pos.clone().addScaledVector(s.r, ((x + 0.5) / n - 0.5) * f.w).addScaledVector(s.up, (0.5 - (y + 0.5) / n) * f.h), s.d.clone().negate());
+      const hit = rc.intersectObjects(g.userData.meshes, false)[0];
+      if (!hit) { out.push(0); continue; }
+      const nn = hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize(), to = Math.abs(nn.dot(s.d));
+      if (to < 0.42) { out.push(0); continue; }   // too steep: that belongs to the side next to it
+      const rise = (Math.abs(nn.dot(s.r)) * f.w + Math.abs(nn.dot(s.up)) * f.h) / (2 * n * to);   // the highest corner of the pixel must not sink in
+      out.push(1 + THREE.MathUtils.clamp(Math.floor((hit.distance - 1 - rise) / thick * 16 + 0.01), 0, 7));
+    }
+    freeGroup(g); return out.some(Boolean) ? out : null;
+  }
+  const depths = mask => mask && mask.some(v => v > 1) ? mask.map(v => Math.max(0, v - 1)).join('') : undefined;
+  // a flat stand-in has no sides to paint on
+  const noShape = o => o.kind === 'rbx' && !RBX.get(o.asset).geo, NO_SHAPE = 'The sides can be painted as soon as the real 3D shape is loaded.';
+  let texTool = 'pen', texColor = '#ff4d4d', texMirror = false;
+  function texDialog(id, side) {
+    const o = getObj(id); if (!o) return; if (noShape(o)) return toast(NO_SHAPE);
+    const faces = {}, steps = []; let n = 16, px = [], mask = null, stroke = null;
+    const cv = h('canvas', { class: 'texcanvas', 'aria-label': 'Picture' }), g = cv.getContext('2d'), look = h('img', { class: 'texlook', alt: '' });
+    cv.width = cv.height = 512;
+    Object.keys(SIDES).forEach(k => { const f = o.faces && o.faces[k]; faces[k] = f ? { n: f.n, px: PIC.unpack(f), z: f.z } : null; });
+    const open = k => {
+      side = k; const f = faces[k]; n = f ? Math.max(f.n, 8) : 16; px = f ? PIC.resize(f.px, f.n, n) : Array(n * n).fill(null);
+      mask = sideMask(o, k, n); steps.length = 0; draw(); paint();
+    };
+    function paint() {
+      const s = 512 / n; g.fillStyle = o.color; g.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < n * n; i++) {
+        const x = i % n * s, y = Math.floor(i / n) * s;
+        if (px[i]) { g.fillStyle = px[i]; g.fillRect(x, y, s, s); }
+        if (mask && !mask[i]) { g.fillStyle = '#8a90a8'; g.fillRect(x, y, s, s); g.fillStyle = '#a3a9bf'; g.fillRect(x, y, s / 2, s / 2); g.fillRect(x + s / 2, y + s / 2, s / 2, s / 2); }
+      }
+      g.strokeStyle = 'rgba(0,0,0,.22)'; g.lineWidth = 1; g.beginPath(); for (let i = 1; i < n; i++) { g.moveTo(i * s, 0); g.lineTo(i * s, 512); g.moveTo(0, i * s); g.lineTo(512, i * s); } g.stroke();
+    }
+    const cur = () => getObj(id);
+    function apply() {   // put the painting on the part
+      if (mask) px = px.map((c, i) => mask[i] ? c : null);
+      faces[side] = px.some(Boolean) ? { n, px: px.slice(), z: depths(mask) } : null;
+      const out = {}; Object.keys(faces).forEach(k => { if (faces[k]) out[k] = PIC.pack(faces[k].n, faces[k].px, faces[k].z); });
+      const c = cur(); if (!c) return;
+      c.faces = PIC.normFaces(out); if (!c.faces) delete c.faces; rebuild(c); showLook(); sides(); star('tex');
+    }
+    function showLook() { const c = cur(); if (c) look.src = makeThumb([Object.assign({}, c, { pos: [0, 0, 0], rot: [0, 0, 0] })], false, SIDES[side].d); }
+    const keep = () => { steps.push({ n, px: px.slice() }); if (steps.length > 40) steps.shift(); };
+    const change = fn => { keep(); fn(); paint(); apply(); beep('pop'); };
+    function dot(x, y, c) { if (x < 0 || y < 0 || x >= n || y >= n || (mask && !mask[y * n + x])) return; px[y * n + x] = c; }
+    function at(e) { const r = cv.getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * n), Math.floor((e.clientY - r.top) / r.height * n)]; }
+    function pen(x, y) { const c = texTool === 'rub' ? null : texColor; dot(x, y, c); if (texMirror) dot(n - 1 - x, y, c); }
+    function line(a, b) { const k = Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), 1); for (let i = 0; i <= k; i++) pen(Math.round(a[0] + (b[0] - a[0]) * i / k), Math.round(a[1] + (b[1] - a[1]) * i / k)); }
+    function flood(x, y) {
+      const from = px[y * n + x], list = [[x, y]], seen = new Set(); if (from === texColor) return;
+      while (list.length) { const [a, b] = list.pop(), i = b * n + a; if (a < 0 || b < 0 || a >= n || b >= n || seen.has(i) || px[i] !== from || (mask && !mask[i])) continue; seen.add(i); px[i] = texColor; list.push([a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]); }
+    }
+    cv.addEventListener('pointerdown', e => {
+      e.preventDefault(); const p = at(e); if (p[0] < 0 || p[1] < 0 || p[0] >= n || p[1] >= n) return;
+      if (texTool === 'pick') { texColor = px[p[1] * n + p[0]] || o.color.toLowerCase(); texTool = 'pen'; tools(); return; }
+      if (texTool === 'fill') { change(() => flood(p[0], p[1])); return; }
+      try { cv.setPointerCapture(e.pointerId); } catch (x) { /* the finger is already gone */ }
+      keep(); stroke = p; pen(p[0], p[1]); paint();
+    });
+    cv.addEventListener('pointermove', e => { if (!stroke) return; const p = at(e); line(stroke, p); stroke = p; paint(); });
+    ['pointerup', 'pointercancel'].forEach(ev => cv.addEventListener(ev, () => { if (stroke) { stroke = null; apply(); } }));
+
+    const second = () => { const l = lum(texColor); return mix(texColor, l > 0.18 ? '#000000' : '#ffffff', 0.45); };
+    function pattern(fn) { change(() => { const c = [null, texColor, second()]; px = px.map((old, i) => (mask && !mask[i]) ? null : c[fn(i % n, Math.floor(i / n), n)] || old); }); }
+    function fromFile(f) {
+      const url = URL.createObjectURL(f), i = new Image();
+      i.onerror = () => { URL.revokeObjectURL(url); toast('This picture could not be opened.'); };
+      i.onload = () => {
+        const c = document.createElement('canvas'), s = Math.min(i.width, i.height); c.width = c.height = n; const q = c.getContext('2d'); q.imageSmoothingQuality = 'high';
+        q.drawImage(i, (i.width - s) / 2, (i.height - s) / 2, s, s, 0, 0, n, n); URL.revokeObjectURL(url);
+        const d = q.getImageData(0, 0, n, n).data, step = v => Math.round(v / 17) * 17;   // fewer colors = bigger same-colored areas
+        change(() => { px = px.map((_, k) => d[k * 4 + 3] < 128 ? null : '#' + [0, 1, 2].map(j => step(d[k * 4 + j]).toString(16).padStart(2, '0')).join('')); });
+      };
+      i.src = url;
+    }
+    const sideBox = h('div', { class: 'texsides' }), toolBox = h('div', { class: 'textools' });
+    function sides() {
+      const c = cur() || o;
+      sideBox.replaceChildren(...Object.keys(SIDES).map(k => h('button', { class: 'texside' + (k === side ? ' on' : ''), 'aria-pressed': String(k === side), onclick: () => { if (k !== side) open(k); } }, sidePic(c, k), h('span', null, SIDES[k].ico + ' ' + SIDES[k].label))));
+    }
+    function tools() {
+      const t = (id2, ico, label) => h('button', { class: 'chip' + (texTool === id2 ? ' on' : ''), 'aria-pressed': String(texTool === id2), onclick: () => { texTool = id2; tools(); } }, ico + ' ' + label);
+      const file = h('input', { type: 'file', accept: 'image/*', style: 'display:none', onchange: () => { if (file.files[0]) fromFile(file.files[0]); } });
+      const own = h('input', { type: 'color', value: texColor, 'aria-label': 'Any color you want', oninput: () => { texColor = own.value; } });
+      toolBox.replaceChildren(
+        h('div', { class: 'chips' }, t('pen', '✏️', 'Pencil'), t('fill', '🎨', 'Fill'), t('rub', '🧽', 'Eraser'), t('pick', '💧', 'Pick a color'),
+          h('button', { class: 'chip' + (texMirror ? ' on' : ''), title: 'Paint both halves at once', 'aria-pressed': String(texMirror), onclick: () => { texMirror = !texMirror; tools(); } }, '🦋 Mirror'),
+          h('button', { class: 'chip', onclick: () => { const s = steps.pop(); if (!s) return; if (s.n !== n) mask = sideMask(o, side, s.n); n = s.n; px = s.px; paint(); apply(); tools(); } }, '↶ Undo')),
+        h('div', { class: 'colorrow' }, own, h('span', null, 'Any color you want')),
+        swatches(texColor, c => { texColor = c; if (texTool === 'rub' || texTool === 'pick') texTool = 'pen'; tools(); }),
+        h('div', { class: 'texsub' }, 'Patterns'),
+        h('div', { class: 'chips' }, PIC.PATTERNS.map(p => h('button', { class: 'chip', title: p[1], 'aria-label': p[1], onclick: () => pattern(p[2]) }, p[0]))),
+        h('div', { class: 'texsub' }, 'Pixels'),
+        h('div', { class: 'chips' }, [8, 16, 32].map(m => h('button', { class: 'chip' + (m === n ? ' on' : ''), 'aria-pressed': String(m === n), onclick: () => { if (m === n) return; change(() => { px = PIC.resize(px, n, m); n = m; mask = sideMask(o, side, n); }); tools(); } }, m + ' × ' + m))),
+        h('div', { class: 'modalrow', style: 'margin-top:9px' },
+          h('button', { class: 'btn small', onclick: () => file.click() }, '📂 Picture from a file'), file,
+          h('button', { class: 'btn small', onclick: () => {
+            const src = px.slice(), m = n; keep(); apply();
+            Object.keys(SIDES).forEach(k => { if (k === side) return; const mk = sideMask(o, k, m); faces[k] = { n: m, px: src.map((c, i) => mk && !mk[i] ? null : c), z: depths(mk) }; if (!faces[k].px.some(Boolean)) faces[k] = null; });
+            apply(); beep('magic');
+          } }, '🎁 On all sides'),
+          h('button', { class: 'btn small danger', onclick: () => change(() => { px = Array(n * n).fill(null); }) }, '🗑 Clear')));
+    }
+    function draw() {
+      onClose = null;
+      openModal(h('h2', null, '🖼️ Paint the sides'), sideBox, h('div', { class: 'texrow' }, h('div', { class: 'texleft' }, cv, look), toolBox),
+        o.kind === 'block' ? null : h('p', { class: 'note' }, 'This shape is not flat. The paint follows it in small steps, and only where the shape is.'),
+        h('div', { class: 'modalrow' }, h('button', { class: 'btn go', onclick: closeModal }, '👍 Done')));
+      $('modalBox').classList.add('wide'); sides(); tools(); showLook();
+      onClose = () => { $('modalBox').classList.remove('wide'); commit(); };
+    }
+    open(SIDES[side] ? side : 'front');
+  }
+  const sidesSec = o => h('div', { class: 'sec' }, h('h3', null, '🖼️ Sides'), h('div', { class: 'texsides' },
+    Object.keys(SIDES).map(k => h('button', { class: 'texside', title: 'Paint this side', onclick: () => texDialog(o.id, k) }, sidePic(o, k), h('span', null, SIDES[k].label)))),
+    o.faces ? h('button', { class: 'btn small', style: 'margin-top:8px', onclick: () => { delete o.faces; rebuild(o); commit(); } }, '🚫 Remove all pictures')
+      : h('p', { class: 'note', style: 'margin:6px 0 0' }, 'Click a side to paint it: colors, patterns, pixels or your own picture.'));
+
+  /* ---------------- the Roblox catalogue ---------------- */
+  const CATS = [['', '🌟 All'], ['hat', '🎩 Hats'], ['hair', '💇 Hair'], ['face', '😎 Face'], ['neck', '📿 Neck'], ['shoulder', '🦜 Shoulder'], ['chest', '👕 Chest'], ['back', '🎒 Back'], ['waist', '👖 Waist']];
+  let catGroup = '', catWord = '';
+  const raw = s => document.createTextNode(s);   // names of items are not translated
+  function catalogueDialog() {
+    const grid = h('div', { class: 'catgrid' }), count = h('p', { class: 'note', 'aria-live': 'polite' }), chips = h('div', { class: 'chips' });
+    const find = h('input', { type: 'text', class: 'namein', maxlength: 40, value: catWord, placeholder: T('Search, for example: crown'), 'aria-label': 'Search', oninput: () => { catWord = find.value; list(); } });
+    function list() {
+      const w = catWord.trim().toLowerCase().split(/\s+/).filter(Boolean), hits = RBX.ITEMS.filter(i => (!catGroup || i.group === catGroup) && w.every(x => i.name.toLowerCase().includes(x)));
+      chips.replaceChildren(...CATS.filter(c => !c[0] || RBX.ITEMS.some(i => i.group === c[0])).map(c => h('button', { class: 'chip' + (c[0] === catGroup ? ' on' : ''), 'aria-pressed': String(c[0] === catGroup), onclick: () => { catGroup = c[0]; list(); } }, c[1])));
+      grid.replaceChildren(...hits.map(i => {
+        const img = h('img', { src: RBX.url(i.asset), alt: '', loading: 'lazy', onerror: () => img.replaceWith(h('span', { class: 'nopic' }, '🎁')) });
+        const b = h('button', { class: 'tile', onclick: () => addRoblox(i) }, img, h('span', { class: 'pname' }, raw(i.name))); b.title = i.name; return b;
+      }));
+      count.textContent = hits.length ? T(hits.length + ' items') : T('Nothing found. Try another word (the names are in English).');
+    }
+    const flat = h('p', { class: 'flatnote', style: 'display:none' }, '💡 Here in the browser you see these items as a flat picture. In Roblox Studio they are real 3D. To see 3D here too, open Item Maker with “Start Item Maker” (Windows) or use the Android app.');
+    openModal(h('h2', null, '🛍️ Roblox catalogue'), h('p', { class: 'note' }, 'Items made by Roblox. Click one, then change its color, size, sides and effects.'), flat, find, chips, count, grid,
+      h('p', { class: 'note' }, 'The items belong to Roblox. Use them in your own Roblox games, but do not sell them as your own. Pictures and shapes are loaded from Roblox.'));
+    $('modalBox').classList.add('wide'); onClose = () => $('modalBox').classList.remove('wide');
+    RBX.ready.then(ok => { flat.style.display = ok ? 'none' : ''; }); list();
+  }
+  function addRoblox(i) {
+    if (!state.objects.length) { state.attach = i.place; refreshRig(); }
+    const A = ATTACH[i.place].pos, o = normObj({ kind: 'rbx', name: i.name.slice(0, 30), asset: i.asset, scale: i.size, rot: i.rot, pos: i.pos.map((v, k) => r3(v + A[k])) });
+    if (state.name === 'My Item') state.name = i.name.slice(0, 30);
+    state.objects.push(o); rebuild(o); closeModal(); select(o.id); commit(); renderAttach(); lookAtItem(); focusSel();
+    toast('It is on! Change its color, size and effects.'); beep('add'); star('rbx');
+  }
+  const catalogueButton = () => h('button', { class: 'btn blue catbtn', onclick: catalogueDialog }, '🛍️ Roblox catalogue');
+  RBX.onload = () => {
+    if (tc.dragging || faceDrag) { setTimeout(RBX.onload, 300); return; }
+    state.objects.forEach(o => { if (o.kind === 'rbx') rebuild(o); });
+    const o = getObj(sel); if (o && o.kind === 'rbx' && !$('props').contains(document.activeElement)) renderProps();
+  };
+
   /* ---------------- left panel ---------------- */
   let tab = 'shapes';
   function renderTab() {
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     const body = $('tabBody'); body.replaceChildren();
     if (tab === 'shapes') {
-      body.append(h('p', { class: 'tip' }, 'Click a shape to add it to your item.'));
+      body.append(catalogueButton(), h('p', { class: 'tip' }, 'Click a shape to add it to your item.'));
       KIND_GROUPS.forEach(grp => body.append(h('h4', { class: 'cat' }, grp.name),
         h('div', { class: 'tiles' }, grp.kinds.filter(k => KINDS[k]).map(k => h('button', { class: 'tile', title: 'Add a ' + KINDS[k].name, onclick: () => addShape(k) }, h('img', { src: kindThumb[k], alt: '' }), KINDS[k].name)))));
     } else if (tab === 'ready') {
@@ -974,7 +1179,7 @@
         const f = pfile.files[0]; if (!f) return;
         f.text().then(t => { try { addPiece(pieceFromState(t)); } catch (e) { toast('That file does not look like an Item Maker item.'); } });
       } });
-      body.append(h('h4', { class: 'cat', style: 'margin-top:2px' }, 'My pieces'),
+      body.append(catalogueButton(), h('h4', { class: 'cat', style: 'margin-top:2px' }, 'My pieces'),
         h('p', { class: 'tip' }, list.length ? 'Your own saved creations. Click one to add it to this build.' : 'Save your own creations here, then add them to any new build with one click.'),
         h('div', { class: 'tiles two' },
           list.map(p => h('div', { class: 'piece' },
@@ -993,7 +1198,7 @@
     if (!state.objects.length) { body.append(h('p', { class: 'tip' }, 'Your item has no parts yet. Open Shapes or Ready-made to add some.')); return; }
     body.append(h('p', { class: 'tip' }, 'All the parts of your item. Click one to change it. Hold Shift to pick several.'));
     const row = (o, child) => h('div', { class: 'partrow' + (child ? ' child' : '') + (sel === o.id || (multi && multi.includes(o.id)) ? ' on' : ''), onclick: e => { if (joinMode || e.shiftKey || e.ctrlKey) clickPart(o.id, true); else select(o.id); } },
-      h('span', { class: 'dot', style: 'background:' + o.color }), h('img', { class: 'pico', src: kindThumb[o.kind], alt: '' }), h('span', { class: 'nm' }, o.name),
+      h('span', { class: 'dot', style: 'background:' + o.color }), h('img', { class: 'pico', src: partPic(o), alt: '' }), h('span', { class: 'nm' }, o.name),
       h('button', { title: 'Copy', onclick: e => { e.stopPropagation(); duplicate([o], false); } }, '⧉'),
       h('button', { title: 'Delete', onclick: e => { e.stopPropagation(); removeMany([o.id]); } }, '🗑'));
     state.groups.forEach(gr => {
@@ -1122,7 +1327,7 @@
     }
     const live = () => rebuild(o);
     const name = h('input', { type: 'text', value: T(o.name), maxlength: 30, 'aria-label': 'Part name', onchange: () => { o.name = name.value || KINDS[o.kind].name; commit(); } });
-    const sec = h('div', { class: 'sec' }, h('h3', null, h('img', { class: 'pico', src: kindThumb[o.kind], alt: '' }), 'Part'), name);
+    const sec = h('div', { class: 'sec' }, h('h3', null, h('img', { class: 'pico', src: partPic(o), alt: '' }), 'Part'), name);
     if (o.kind === 'text') {
       const txt = h('input', { type: 'text', value: o.text, maxlength: 10, 'aria-label': 'Letters to show', style: 'margin-top:6px;text-transform:uppercase;letter-spacing:2px', onchange: () => {
         const before = textCells(o.text); o.text = cleanText(txt.value); const f = textCells(o.text) / before;
@@ -1139,9 +1344,15 @@
     box.append(h('div', { class: 'sec' }, h('h3', null, '🎨 Color'), swatches(o.color, c => { o.color = c; live(); commit(); }),
       colorRow('Any color you want', o.color, c => { o.color = c; }, () => { let c; do c = COLORS[Math.floor(Math.random() * COLORS.length)]; while (c === o.color.toLowerCase()); o.color = c; live(); commit(); }, '🎲 Surprise')));
 
-    box.append(h('div', { class: 'sec' }, h('h3', null, '🧱 Made of'),
+    if (o.kind === 'rbx') box.append(h('div', { class: 'sec' }, h('h3', null, '🛍️ Roblox item'),
+      h('div', { class: 'chips' }, h('button', { class: 'chip' + (o.plain ? '' : ' on'), onclick: () => { delete o.plain; live(); commit(); } }, '🖼️ Original look'), h('button', { class: 'chip' + (o.plain ? ' on' : ''), onclick: () => { o.plain = true; live(); commit(); } }, '🎨 One color')),
+      h('p', { class: 'note', style: 'margin:6px 0' }, 'White keeps the original colors. Every other color is mixed in.'),
+      slider('See-through', o.alpha, 0, 0.95, 0.05, v => { o.alpha = v; live(); }, v => Math.round(v * 100) + '%')));
+    else box.append(h('div', { class: 'sec' }, h('h3', null, '🧱 Made of'),
       h('div', { class: 'chips' }, Object.keys(MATS).map(m => matChip(m, o.mat === m, () => { o.mat = m; live(); commit(); }))),
       slider('See-through', o.alpha, 0, 0.95, 0.05, v => { o.alpha = v; live(); }, v => Math.round(v * 100) + '%')));
+
+    box.append(sidesSec(o));
 
     const avg = (o.scale[0] + o.scale[1] + o.scale[2]) / 3;
     const size = h('div', { class: 'sec' }, h('h3', null, '📏 Size'),
@@ -1214,7 +1425,7 @@
     box.append(h('div', { class: 'sec' }, h('h3', null, '🛠️ Do more'), h('div', { class: 'actions' },
       h('button', { class: 'btn', onclick: () => duplicate([o], false), title: 'Ctrl+D' }, '⧉ Copy'),
       h('button', { class: 'btn', onclick: () => duplicate([o], true), title: 'Make a mirrored twin on the other side' }, '⇋ Twin'),
-      h('button', { class: 'btn', onclick: () => { o.flip = !o.flip; rebuild(o); commit(); }, title: 'Turn it into its mirror picture' }, '🪞 Flip'),
+      h('button', { class: 'btn', disabled: o.kind === 'rbx', onclick: () => { o.flip = !o.flip; if (o.faces) o.faces = PIC.mirrorFaces(o.faces); rebuild(o); commit(); }, title: 'Turn it into its mirror picture' }, '🔃 Flip'),
       h('button', { class: 'btn', onclick: () => setBrush(brush ? null : o), title: 'Give other parts the same color, material and effects' }, '🖌️ Copy look'),
       h('button', { class: 'btn', onclick: () => { o.rot = [0, 0, 0]; rebuild(o); commit(); } }, '⟲ Straighten'),
       h('button', { class: 'btn', onclick: () => { o.pos[0] = ATTACH[state.attach].pos[0]; rebuild(o); commit(); }, title: 'Put it exactly in the middle, left to right' }, '⊹ Center'),
@@ -1253,6 +1464,7 @@
   $('btnBrush').onclick = () => { if (brush) return setBrush(null); const o = getObj(sel); if (!o) return toast('Click the part with the look you like first.'); setBrush(o); };
   $('btnFocus').onclick = focusSel;
   $('btnMirror').onclick = () => setMirror(!mirror);
+  $('btnTex').onclick = () => setTexMode(!texMode);
   $('btnAct').onclick = nextAct;
   $('btnStars').onclick = starsDialog; syncStars();
   $('btnSkin').onclick = () => { if (state.rig === 'none' || ATTACH[state.attach].prop) return toast('The dummy is hidden right now.'); skinI = (skinI + 1) % SKINS.length; store('itemmaker_skin', skinI); refreshRig(); beep('pop'); };
